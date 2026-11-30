@@ -8,7 +8,7 @@ přebírají všechny appky, takže změna tady se propíše všude.
 ## Build a test
 Repo nemá build. Gate před pushem:
 ```
-bash -n scripts/*.sh && python3 -I -m py_compile scripts/asc-check.py
+bash -n scripts/*.sh && python3 -I -m py_compile scripts/asc-check.py scripts/asc-provision.py
 ```
 Použití (detail v `README.md`, celý postup nové appky v `SKILL.md`):
 ```
@@ -23,7 +23,7 @@ export BW_SESSION=$(bw unlock --raw)
 Apple/_Keys/          ← ASC API klíč AuthKey_<KeyID>.p8, záloha distribution.p12 (gitignore)
 Apple/<AppName>/      ← *.mobileprovision dané appky (gitignore)
 Android/<AppName>/    ← upload-keystore.jks, google-services.json (gitignore)
-scripts/              ← setup-gh-secrets.sh, align-project.sh, asc-check.py, diag-ios-*.sh
+scripts/              ← setup-gh-secrets.sh, align-project.sh, asc-check.py, asc-provision.py, diag-ios-*.sh
 workflows/            ← golden šablony ci.yml + release-{ios,android,macos,windows,linux}.yml
 docs/ci-pasti.md      ← iOS signing, Android, secrets, tabulka chyb
 ```
