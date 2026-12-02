@@ -149,6 +149,17 @@ cd $DEV_ROOT/Distribution
 > Ruční `cp ci.yml` už netřeba — skript ho instaluje sám. Zdroj = golden
 > `Distribution/workflows/` (viz CLAUDE.md „Workflow šablony — GOLDEN").
 
+**Volitelně iOS na M2 (self-hosted):** když hostovaný `xcode-27` dlouho čeká na runner,
+appka může stavět na M2. Jednou za appku z MacBooku:
+
+```bash
+./scripts/setup-m2-runner.sh --repo lioilsources/<AppName>
+gh variable set IOS_RUNNER --repo lioilsources/<AppName> --body '["self-hosted","m2-ios"]'
+```
+
+Zpět na GitHub: `gh variable delete IOS_RUNNER --repo lioilsources/<AppName>`.
+Detail a pasti: `docs/ci-pasti.md` → „Self-hosted iOS runner (M2)“.
+
 ---
 
 ## Krok 6 — GitHub Secrets (skript, ~2 min)

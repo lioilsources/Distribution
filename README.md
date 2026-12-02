@@ -18,7 +18,8 @@ Distribution/
 │   └── <AppName>/
 │       └── *.mobileprovision        ← App Store Distribution profil pro danou appku
 └── scripts/
-    └── setup-gh-secrets.sh          ← nastaví GitHub Actions secrets
+    ├── setup-gh-secrets.sh          ← nastaví GitHub Actions secrets
+    └── setup-m2-runner.sh           ← self-hosted iOS runner na M2 pro jedno repo
 ```
 
 ---
@@ -199,6 +200,20 @@ git add Android/<AppName>/ && git commit -m "Add Android keystore for <AppName>"
 ```
 
 > ⚠️ **Keystore nikdy nesmaž** — Google Play ho vyžaduje pro všechny budoucí updates.
+
+### Volitelně — iOS build na M2 (self-hosted)
+
+Golden `release-ios.yml` bere runner z proměnné repa `IOS_RUNNER` (výchozí GitHub
+`xcode-27`). Appka se přepne na M2 dvěma příkazy z MacBooku:
+
+```bash
+./scripts/setup-m2-runner.sh --repo lioilsources/<AppName>   # idempotentní, --dry-run = jen stav
+gh variable set IOS_RUNNER --repo lioilsources/<AppName> --body '["self-hosted","m2-ios"]'
+```
+
+Skript na M2 založí samostatnou instanci runneru `m2-ios-<AppName>` (osobní účet = runner
+per repo) jako launchd službu. Jiné Xcode pro jednu appku: `gh variable set IOS_DEVELOPER_DIR`.
+Pasti a úklid: `docs/ci-pasti.md`.
 
 ### Krok 7 — Test release
 

@@ -61,6 +61,58 @@ Pokud chybí `CODE_SIGN_IDENTITY`, Xcode 26 sáhne po Development certifikátu a
 > Golden `workflows/release-ios.yml` a `scripts/align-project.sh` ale dnes používají
 > přístup popsaný výše (placeholder + sed na UUID).
 
+## Self-hosted iOS runner (M2)
+
+Hostovaný `xcode-27` umí čekat na přidělení runneru déle, než vydrží zrušení jobu. Golden
+`release-ios.yml` proto bere runner z proměnné repa:
+
+```yaml
+runs-on: ${{ fromJSON(vars.IOS_RUNNER || '"xcode-27"') }}
+```
+
+Bez proměnné nic nemění. `IOS_RUNNER='["self-hosted","m2-ios"]'` pošle job na M2.
+
+**Registrace.** `scripts/setup-m2-runner.sh --repo lioilsources/<App>` (z MacBooku). Osobní
+účet nemá org runnery, každá appka má vlastní instanci
+`/Volumes/Unity_Storage/actions-runners/<App>` (jméno `m2-ios-<App>`, labely
+`self-hosted,macOS,ARM64,m2-ios`, launchd služba přes `svc.sh`). Binárky se kopírují ze
+stávající instalace Doodlebugs téže verze; ta i její služba `m2-unity` zůstávají netknuté.
+Registrační token jde jen přes ssh stdin do `ACTIONS_RUNNER_INPUT_TOKEN`. Opakované spuštění
+jen ověří a nastartuje službu.
+
+**Xcode přes DEVELOPER_DIR, ne `xcode-select -s`.** Skript zapíše do `.env` runneru
+`DEVELOPER_DIR` = aktuální `xcode-select -p` na M2 (cesta v repu není, veřejná repa ji
+nesmí obsahovat). Krok „Self-hosted environment“ ji přebije proměnnou repa
+`IOS_DEVELOPER_DIR`. Týž krok přesměruje `PUB_CACHE` a `GOPATH` do `_work/_cache` instance,
+aby `flutter pub get`, `dart pub global activate` a `go install` nepsaly do `~/.pub-cache`
+a `~/go` majitele Macu. Postup na Xcode 27: nainstalovat vedle (např. `Xcode-27.app`), pak
+po jedné appce `gh variable set IOS_DEVELOPER_DIR --repo … --body <cesta>/Contents/Developer`.
+Unity runner Doodlebugs se tím nemění.
+
+**iOS 27 SDK.** Na M2 je dnes Xcode 26.2 (iOS 26.2 SDK). Krok „Check toolchain“ to
+hlásí jako varování; od **dubna 2027** App Store Connect starší SDK odmítne (ITMS-90725).
+Do té doby buď Xcode 27 na M2, nebo `gh variable delete IOS_RUNNER` (zpět na hostovaný).
+
+**Úklid na sdíleném Macu** (krok „Clean up signing“, `if: always()`):
+- Dočasný keychain v `$RUNNER_TEMP` se do seznamu keychainů **přidá na začátek** (login
+  keychain zůstane) a na konci se ze seznamu odebere jen on a smaže se. Původní
+  `security list-keychain -s $KEYCHAIN_PATH` seznam přepisoval: na vlastním Macu by
+  zmizel login keychain.
+- Profil v `~/Library/MobileDevice/Provisioning Profiles` se smaže jen tehdy, když ho
+  nainstaloval tento job (`PROFILE_PREINSTALLED`).
+- ASC klíč je v `$RUNNER_TEMP/private_keys` (`API_PRIVATE_KEYS_DIR` pro altool), ne
+  v `~/.appstoreconnect`: tam má majitel Macu vlastní klíče a dřívější
+  `rm ~/.appstoreconnect/private_keys/AuthKey_*.p8` by je smazal.
+- Žádné `sudo`. Flutter podle pinu (`subosito/flutter-action` do tool cache instance),
+  CocoaPods z Homebrew (krok „Check toolchain“ ověří `pod`).
+
+**Souběh.** Každá instance bere jeden job; víc appek najednou = víc Xcode buildů na 16 GB
+RAM vedle Unity runneru. Pomalé, ne chybné; při OOM pusť release po jednom. `pod install
+--repo-update` sdílí `~/.cocoapods` všech instancí.
+
+`scripts/set-ios-runner.sh` mění jen řádky `runs-on: macos-*`; řádek s `vars.IOS_RUNNER`
+nechá být.
+
 ## Android
 
 ### Race condition při souběžném iOS + Android CI
@@ -120,4 +172,6 @@ a `APP_STORE_CONNECT_API_KEY_BASE64`. `setup-gh-secrets.sh` nastavuje tyto i sta
 | `Expected --api-issuer argument to have a value` | Issuer secret chybí nebo je garbage | Pustit znovu `setup-gh-secrets.sh`, případně ručně (viz Secrets) |
 | `Cannot determine the Apple ID from Bundle ID 'X'` | Appka s bundle ID X v ASC není (jiný tým, velikost písmen), **je založená jen pro jinou platformu** (Papanek: jen macOS), nebo `APP_STORE_CONNECT_API_*` secrets k sobě nepatří | `scripts/asc-check.py` (spouští ho i `setup-gh-secrets.sh`): exit 3 = založit appku, exit 4 = Add Platform → iOS, exit 2 = opravit secrets |
 | Firebase upload přeskočen (skipped) | GitHub Release krok selhal s `already_exists` | `continue-on-error: true` na Release kroku |
+| iOS job čeká `Waiting for a runner to pick up this job` a zruší se | Hostovaný `xcode-27` nemá volný runner | `setup-m2-runner.sh` + `IOS_RUNNER` (viz Self-hosted) |
+| `No DEVELOPER_DIR on this runner` / `No Xcode at …` | Runner bez `DEVELOPER_DIR` v `.env` nebo špatná `IOS_DEVELOPER_DIR` | Znovu `setup-m2-runner.sh`, opravit proměnnou |
 | `Run Release iOS has already completed` | `gh run watch` zachytil starý run | Zkontrolovat ID nového runu: `gh run list --limit 3` |
