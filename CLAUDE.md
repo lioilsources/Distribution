@@ -23,7 +23,8 @@ export BW_SESSION=$(bw unlock --raw)
 Apple/_Keys/          ← ASC API klíč AuthKey_<KeyID>.p8, záloha distribution.p12 (gitignore)
 Apple/<AppName>/      ← *.mobileprovision dané appky (gitignore)
 Android/<AppName>/    ← upload-keystore.jks, google-services.json (gitignore)
-scripts/              ← setup-gh-secrets.sh, align-project.sh, asc-check.py, asc-provision.py, diag-ios-*.sh
+scripts/              ← setup-gh-secrets.sh, align-project.sh, asc-check.py, asc-provision.py, diag-ios-*.sh,
+                         setup-m2-runner.sh (self-hosted iOS runner na M2, vars.IOS_RUNNER)
 workflows/            ← golden šablony ci.yml + release-{ios,android,macos,windows,linux}.yml
 docs/ci-pasti.md      ← iOS signing, Android, secrets, tabulka chyb
 ```
