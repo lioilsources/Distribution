@@ -41,6 +41,13 @@ jobs:
             echo "DEVELOPER_DIR=$DIR"
             echo "PUB_CACHE=$CACHE/pub"
             echo "GOPATH=$CACHE/go"
+            # The user's go env, ~/.npmrc and pip.conf may point caches at an external volume
+            # the runner service hangs on (GTT on M2: setup-go 85 min, npm ci 80 min). Keep them here.
+            echo "GOCACHE=$CACHE/go-build"
+            echo "GOENV=off"
+            echo "GOTOOLCHAIN=local"
+            echo "npm_config_cache=$CACHE/npm"
+            echo "PIP_CACHE_DIR=$CACHE/pip"
           } >> "$GITHUB_ENV"
 
       # App Store Connect rejects anything built with a beta Xcode, so stop here

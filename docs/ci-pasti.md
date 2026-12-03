@@ -106,6 +106,12 @@ Do té doby buď Xcode 27 na M2, nebo `gh variable delete IOS_RUNNER` (zpět na 
 - Žádné `sudo`. Flutter podle pinu (`subosito/flutter-action` do tool cache instance),
   CocoaPods z Homebrew (krok „Check toolchain“ ověří `pod`).
 
+**Cache na externím svazku visí.** Uživatelské `~/.npmrc`, go env a `pip.conf` na M2 míří cache
+na externí disk; služba runneru na něm visí bez chyby (GTT: `setup-go` 85 min, `npm ci` 80 min,
+pak timeout). Krok „Self-hosted environment“ proto nastaví `GOCACHE`, `GOENV=off`,
+`GOTOOLCHAIN=local`, `npm_config_cache` a `PIP_CACHE_DIR` do `_work/_cache`. Cache akcí
+(`setup-go`, `setup-node`, `flutter-action`) zapínej jen pro `runner.environment == 'github-hosted'`.
+
 **Souběh.** Každá instance bere jeden job; víc appek najednou = víc Xcode buildů na 16 GB
 RAM vedle Unity runneru. Pomalé, ne chybné; při OOM pusť release po jednom. `pod install
 --repo-update` sdílí `~/.cocoapods` všech instancí.
