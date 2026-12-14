@@ -61,6 +61,7 @@ docs/ci-pasti.md      ← iOS signing, Android, secrets, tabulka chyb
 - ID (Team ID, Issuer ID, Key ID) do docs nepiš; jsou v Bitwardenu a v `.env` (vzor `.env.example`).
 
 ## Kam dál
+- `docs/ucty.md`: technické účty a API klíče, jejich role a kdy který použít. Před založením nového klíče.
 - `docs/ci-pasti.md`: iOS podepisování na Xcode 26, Android race, secrets, tabulka chyb.
 - `SKILL.md`: krok za krokem nová appka → Firebase + TestFlight, troubleshooting.
 - `README.md`: struktura, sdílené secrets, příklady spuštění skriptů.

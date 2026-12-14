@@ -227,16 +227,24 @@ gh_secret IOS_TEAM_ID           "$TEAM_ID"
 echo ""
 info "Reading App Store Connect secrets from Bitwarden..."
 
+ENV_ASC_ISSUER_ID="${ASC_ISSUER_ID:-}"
 _RAW_ISSUER=$(bw_password "CI / ASC_API_ISSUER_ID")
 # Strip whitespace; treat jq "null" string as empty
 ASC_ISSUER_ID="$(printf '%s' "${_RAW_ISSUER:-}" | tr -d '[:space:]')"
 [[ "$ASC_ISSUER_ID" == "null" ]] && ASC_ISSUER_ID=""
 # Validate UUID format: 8-4-4-4-12 lowercase hex with dashes
 if [[ ! "$ASC_ISSUER_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
-  _FALLBACK_ISSUER="edeaacd0-9ce8-4fae-91b7-e451efabc799"
+  # Fallback: ASC_ISSUER_ID from the environment or the repo's .env (never hardcoded:
+  # this repo is public).
+  _FALLBACK_ISSUER="${ENV_ASC_ISSUER_ID:-}"
+  if [[ -z "$_FALLBACK_ISSUER" && -f "$DIST_DIR/.env" ]]; then
+    _FALLBACK_ISSUER="$(sed -n 's/^ASC_ISSUER_ID=//p' "$DIST_DIR/.env" | tr -d '[:space:]"' | head -n1)"
+  fi
   echo "⚠️   ASC_ISSUER_ID from Bitwarden is invalid (got: '${ASC_ISSUER_ID:-<empty>}')."
-  echo "    Using hardcoded fallback: $_FALLBACK_ISSUER"
   echo "    → Fix: update Bitwarden item 'CI / ASC_API_ISSUER_ID' password field."
+  [[ "$_FALLBACK_ISSUER" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] \
+    || die "No valid ASC_ISSUER_ID in the environment or $DIST_DIR/.env either"
+  echo "    Using ASC_ISSUER_ID from the environment / .env"
   ASC_ISSUER_ID="$_FALLBACK_ISSUER"
 fi
 

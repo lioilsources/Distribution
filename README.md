@@ -40,6 +40,8 @@ Už nastaveno, není potřeba řešit pro každou appku.
 
 Názvy Bitwarden položek čte `scripts/setup-gh-secrets.sh`; do dokumentace se nepíšou.
 
+Všechny technické účty a API klíče, jejich role a kdy který použít: [`docs/ucty.md`](docs/ucty.md).
+
 ---
 
 ## Checklist pro novou appku
@@ -193,11 +195,7 @@ export BW_SESSION=$(bw unlock --raw)
 
 > Pokud se název složky v Distribution liší od názvu repozitáře, použij `--app <FolderName>`.
 
-Po spuštění pro novou appku commitni vygenerovaný keystore:
-
-```bash
-git add Android/<AppName>/ && git commit -m "Add Android keystore for <AppName>"
-```
+Vygenerovaný keystore zůstává jen lokálně v `Android/<AppName>/` (gitignore) a v Bitwardenu. Necommituje se.
 
 > ⚠️ **Keystore nikdy nesmaž** — Google Play ho vyžaduje pro všechny budoucí updates.
 
