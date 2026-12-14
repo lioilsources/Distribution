@@ -48,11 +48,12 @@ Pravidla:
 | `firebase-adminsdk-…` | Firebase projekt App Distribution | rozesílání Android buildů skupině `alfa` | `Android/_GoogleConsole/Firebase/`, secret `FIREBASE_SERVICE_ACCOUNT_KEY` |
 | `google-play-publisher@…` | tentýž projekt | Play Console API: vydání, in-app produkty | `Android/_GoogleConsole/GooglePlay/` |
 | `promoclown-reviews@…` | PromoClown | recenze v Play | `Android/_GoogleConsole/PromoClown/` |
+| `play-upload@…` | projekt Kirian | nahrávání buildů Kirianu do Play (pozvaný ve firemním účtu) | jen v secrets Kirianu |
 
-- Play účet je **administrátor osobního vývojářského účtu** (všechny appky, všechna práva).
-  Do firemního vývojářského účtu, přes který se vydává, **pozvaný není**: appky tam API
-  hlásí „Package not found“. Pro skripty nad firemními appkami ho Olin pozve
-  ve firemní Play Console (Uživatelé a oprávnění → Pozvat, práva: správa produktů a vydání).
+- Play účet je pozvaný v **obou** vývojářských účtech (osobním i firemním, přes který se
+  vydává) a v osobním je administrátor. Hláška API „Package not found“ proto znamená, že
+  appka v Play Console **ještě není založená**, ne že chybí právo. Appku (Vytvořit aplikaci)
+  zakládá Olin, API to neumí.
 - Play účet nemá právo na Firebase App Distribution (HTTP 403). Do `FIREBASE_SERVICE_ACCOUNT_KEY`
   patří jen `firebase-adminsdk-…`; `setup-gh-secrets.sh` na záměnu upozorní.
 - In-app produkty v Play jdou založit až po nastavení platebního profilu (merchant) v Play Console.
