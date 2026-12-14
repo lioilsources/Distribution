@@ -10,7 +10,8 @@ Kompletní postup od nuly. Předpokládá existující Flutter projekt v `lioils
   (názvy BW položek viz `scripts/setup-gh-secrets.sh`)
   (sdílená pro všechny appky). Soubor `Apple/_Keys/distribution.p12` je jen záloha a může
   být stale — skript ho **nepoužívá**.
-- App Store Connect API Key (`AuthKey_$ASC_KEY_ID.p8`) → `Apple/_Keys/`
+- App Store Connect API Key (`AuthKey_$ASC_KEY_ID.p8`) → `Apple/_Keys/`. Který klíč na co
+  (CI = Developer, zápis metadat = App Manager): `docs/ucty.md`. Nový klíč nezakládej.
 - Apple Team ID: `$APPLE_TEAM_ID`, ASC Issuer ID: `$ASC_ISSUER_ID`, ASC Key ID: `$ASC_KEY_ID`
   (hodnoty v Bitwardenu a v `.env`, vzor `.env.example`)
 - **OpenSSL 3** (`brew install openssl@3`) — skript ho potřebuje pro validaci p12.
