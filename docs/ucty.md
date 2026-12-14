@@ -49,8 +49,10 @@ Pravidla:
 | `google-play-publisher@…` | tentýž projekt | Play Console API: vydání, in-app produkty | `Android/_GoogleConsole/GooglePlay/` |
 | `promoclown-reviews@…` | PromoClown | recenze v Play | `Android/_GoogleConsole/PromoClown/` |
 
-- Play účet je v Play Console **administrátor účtu** (všechny appky, všechna práva),
-  na nic dalšího není potřeba ho rozšiřovat.
+- Play účet je **administrátor osobního vývojářského účtu** (všechny appky, všechna práva).
+  Do firemního vývojářského účtu, přes který se vydává, **pozvaný není**: appky tam API
+  hlásí „Package not found“. Pro skripty nad firemními appkami ho Olin pozve
+  ve firemní Play Console (Uživatelé a oprávnění → Pozvat, práva: správa produktů a vydání).
 - Play účet nemá právo na Firebase App Distribution (HTTP 403). Do `FIREBASE_SERVICE_ACCOUNT_KEY`
   patří jen `firebase-adminsdk-…`; `setup-gh-secrets.sh` na záměnu upozorní.
 - In-app produkty v Play jdou založit až po nastavení platebního profilu (merchant) v Play Console.
