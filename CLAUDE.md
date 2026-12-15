@@ -9,7 +9,7 @@ přebírají všechny appky, takže změna tady se propíše všude.
 Repo nemá build. Gate před pushem:
 ```
 bash -n scripts/*.sh && python3 -I -m py_compile scripts/asc-check.py scripts/asc-provision.py \
-  && python3 -I -m unittest discover -s tests && bin/distctl registry check
+  && python3 -I -m unittest discover -s tests && bin/distctl registry check && scripts/gen-reusable.py --check
 ```
 Použití (detail v `README.md`, celý postup nové appky v `SKILL.md`):
 ```

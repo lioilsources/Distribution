@@ -4,12 +4,18 @@
 Python 3 stdlib only. Sessions may run every subcommand except
 `bootstrap-machine` (not implemented here yet). Secret values are never printed.
 
-Subcommands in this slice:
+Subcommands (dry run by default; --apply does the real thing):
   registry list | show <slug> | check
   doctor <slug> | --all
-  iap plan <slug>
-  secrets sync <slug> [--apply]       (dry run by default)
-  checklist <slug>
+  new <slug> --name N --repo R --path P   template into the app repo + registry entry
+  provision <slug> [--apply]              App ID, profile, TestFlight Alfa, Firebase, keystore
+  secrets sync <slug> [--apply]
+  release <slug> --tag vX.Y.Z[-alpha.N] [--store] [--apply]
+  store pull|push <slug> [--apply]        listing texts from store/listing/<lang>.json
+  iap plan|sync <slug> [--apply]          products from store/products.json, prices from tiers
+  forms <slug>                            store declarations from the profile
+  checklist <slug>                        what stays manual
+Subcommand modules beyond registry/doctor/iap plan/secrets/checklist live in dctl/.
 """
 from __future__ import annotations
 
@@ -20,9 +26,12 @@ import os
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 DIST_ROOT = Path(__file__).resolve().parent.parent
+if str(DIST_ROOT) not in sys.path:
+    sys.path.insert(0, str(DIST_ROOT))
 REGISTRY = Path(os.environ.get("DISTCTL_REGISTRY", DIST_ROOT / "apps.json"))
 
 FIELDS = {
@@ -431,8 +440,9 @@ def main(argv=None) -> int:
     d.add_argument("slug", nargs="?")
     d.add_argument("--all", action="store_true")
     i = sub.add_parser("iap")
-    i.add_argument("action", choices=["plan"])
+    i.add_argument("action", choices=["plan", "sync"])
     i.add_argument("slug")
+    i.add_argument("--apply", action="store_true")
     s = sub.add_parser("secrets")
     s.add_argument("action", choices=["sync"])
     s.add_argument("slug")
@@ -440,14 +450,22 @@ def main(argv=None) -> int:
     s.add_argument("--dry-run", action="store_true", help="default; kept for clarity")
     c = sub.add_parser("checklist")
     c.add_argument("slug")
+    from dctl import forms, newapp, provision, release, store
+    core = types.SimpleNamespace(**globals())
+    extra = {}
+    for mod in (provision, release, store, forms, newapp):
+        extra.update(mod.register(sub, core))
     args = ap.parse_args(argv)
     if args.cmd == "doctor" and not args.all and not args.slug:
         ap.error("doctor <slug> | --all")
-    handler = {"registry": cmd_registry, "doctor": cmd_doctor, "iap": cmd_iap,
-               "secrets": cmd_secrets, "checklist": cmd_checklist}[args.cmd]
+    handlers = {"registry": cmd_registry, "doctor": cmd_doctor, "iap": cmd_iap,
+                "secrets": cmd_secrets, "checklist": cmd_checklist, **extra}
+    if args.cmd == "iap" and args.action == "sync":
+        handlers["iap"] = lambda a: store.cmd_iap_sync(a, core)
+    handler = handlers[args.cmd]
     try:
         return handler(args)
-    except Fail as e:
+    except (Fail, RuntimeError) as e:
         print(f"distctl: {e}", file=sys.stderr)
         return 2
 
