@@ -1,0 +1,456 @@
+#!/usr/bin/env python3
+"""distctl: one tool for releasing lioilsources apps (plan DevConventions 07 §D, §E).
+
+Python 3 stdlib only. Sessions may run every subcommand except
+`bootstrap-machine` (not implemented here yet). Secret values are never printed.
+
+Subcommands in this slice:
+  registry list | show <slug> | check
+  doctor <slug> | --all
+  iap plan <slug>
+  secrets sync <slug> [--apply]       (dry run by default)
+  checklist <slug>
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+DIST_ROOT = Path(__file__).resolve().parent.parent
+REGISTRY = Path(os.environ.get("DISTCTL_REGISTRY", DIST_ROOT / "apps.json"))
+
+FIELDS = {
+    "slug": str, "name": str, "folder": str, "repo": (str, type(None)),
+    "dir": (str, type(None)), "stack": (str, type(None)),
+    "bundle_id": (str, type(None)), "play_package": (str, type(None)),
+    "firebase_project": (str, type(None)), "profile": (str, type(None)),
+    "tier": (str, type(None)), "iap": (bool, type(None)),
+    "telemetry": (bool, type(None)), "langs": (list, type(None)),
+}
+OPTIONAL = {"legacy": bool, "note": str}
+STACKS = {"flutter", "unity", "godot", "capacitor", "web"}
+PROFILES = {"kids", "game", "app"}
+FIREBASE_ALIASES = {"p1", "p2"}
+BUNDLE_RE = re.compile(r"^com\.ol1n\.[A-Za-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)*$")
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+# IAP price tiers (shared/stores.md). Prices are derived, never written.
+TIER_PRICE = {"pack": "0.99", "bundle": "1.99", "all": "4.99", "pass": "49.99"}
+ALL_STEPS = {"_s1": "3.99", "_s2": "2.99", "_s3": "1.99", "_s4": "0.99"}
+KNOWN_PRICES = {"0.99", "1.99", "4.99", "49.99", "3.99", "2.99"}
+
+# sha256 of Flutter's default 1024 iOS icon (flutter_template_images, examples).
+FLUTTER_DEFAULT_ICONS = {
+    "7770183009e914112de7d8ef1d235a6a30c5834424858e0d2f8253f6b8d31926",
+    "b5792ca06f48a431d4379aba2160bd5de92339fc64c6a0d3417aa359634cd905",
+}
+
+# Secret names the release workflows need; sources mirror scripts/setup-gh-secrets.sh.
+SECRETS = [
+    ("IOS_P12_BASE64", "vault"), ("IOS_P12_PASSWORD", "vault"),
+    ("IOS_KEYCHAIN_PASSWORD", "vault"), ("IOS_TEAM_ID", "vault"),
+    ("APPSTORE_ISSUER_ID", "vault"), ("APP_STORE_CONNECT_API_ISSUER_ID", "vault"),
+    ("APPSTORE_API_KEY_ID", "vault"), ("APP_STORE_CONNECT_API_KEY_ID", "vault"),
+    ("APPSTORE_API_PRIVATE_KEY", "file:Apple/_Keys"),
+    ("APP_STORE_CONNECT_API_KEY_BASE64", "file:Apple/_Keys"),
+    ("IOS_PROVISION_PROFILE_BASE64", "file:Apple/<folder>/*.mobileprovision"),
+    ("ANDROID_KEYSTORE_BASE64", "file:Android/<folder>/upload-keystore.jks"),
+    ("ANDROID_KEYSTORE_PASSWORD", "vault"), ("ANDROID_KEY_ALIAS", "const:upload"),
+    ("ANDROID_KEY_PASSWORD", "vault"),
+    ("FIREBASE_SERVICE_ACCOUNT_KEY", "file:Android/Firebase"),
+    ("FIREBASE_ANDROID_APP_ID", "firebase"),
+]
+
+
+class Fail(Exception):
+    pass
+
+
+# ── registry ────────────────────────────────────────────────────────────────
+
+def load_registry(path: Path = None) -> list[dict]:
+    path = Path(path or REGISTRY)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise Fail(f"registr nenalezen: {path}")
+    except json.JSONDecodeError as e:
+        raise Fail(f"registr není platný JSON: {e}")
+    if not isinstance(data, dict) or not isinstance(data.get("apps"), list):
+        raise Fail("registr musí být objekt s polem 'apps'")
+    return data["apps"]
+
+
+def find_app(apps: list[dict], slug: str) -> dict:
+    s = slug.lower()
+    for a in apps:
+        if a.get("slug") == s or str(a.get("name", "")).lower() == s:
+            return a
+    raise Fail(f"appka '{slug}' není v registru (apps.json); přidej ji")
+
+
+def check_registry(apps: list[dict]) -> list[str]:
+    errs: list[str] = []
+    seen_slug, seen_bundle = {}, {}
+    for i, a in enumerate(apps):
+        where = f"apps[{i}] {a.get('slug', '?')}"
+        if not isinstance(a, dict):
+            errs.append(f"{where}: není objekt")
+            continue
+        for k, t in FIELDS.items():
+            if k not in a:
+                errs.append(f"{where}: chybí pole '{k}' (neznámé = null)")
+            elif not isinstance(a[k], t) or (t is bool and not isinstance(a[k], bool)):
+                errs.append(f"{where}: pole '{k}' má špatný typ")
+        for k in a:
+            if k not in FIELDS and k not in OPTIONAL:
+                errs.append(f"{where}: neznámé pole '{k}'")
+        slug = a.get("slug")
+        if isinstance(slug, str):
+            if not SLUG_RE.match(slug):
+                errs.append(f"{where}: slug musí být malými písmeny")
+            if slug in seen_slug:
+                errs.append(f"{where}: duplicitní slug (i apps[{seen_slug[slug]}])")
+            seen_slug[slug] = i
+        b = a.get("bundle_id")
+        if isinstance(b, str):
+            if b.lower() in seen_bundle:
+                errs.append(f"{where}: duplicitní bundle_id (i apps[{seen_bundle[b.lower()]}])")
+            seen_bundle[b.lower()] = i
+            if not BUNDLE_RE.match(b) and not a.get("legacy"):
+                errs.append(f"{where}: bundle_id mimo com.ol1n.* (starou appku označ \"legacy\": true)")
+        if a.get("stack") is not None and a["stack"] not in STACKS:
+            errs.append(f"{where}: stack musí být jeden z {sorted(STACKS)}")
+        if a.get("profile") is not None and a["profile"] not in PROFILES:
+            errs.append(f"{where}: profile musí být kids, game nebo app")
+        if a.get("profile") == "kids" and a.get("telemetry") is True:
+            errs.append(f"{where}: dětská appka (kids) nesmí měřit (telemetry true)")
+        fp = a.get("firebase_project")
+        if fp is not None and fp not in FIREBASE_ALIASES:
+            errs.append(f"{where}: firebase_project je alias {sorted(FIREBASE_ALIASES)}, ne ID projektu")
+        if a.get("tier") is not None and a["tier"] not in ("free", "paid", "iap"):
+            errs.append(f"{where}: tier musí být free, paid nebo iap")
+    return errs
+
+
+def cmd_registry(args) -> int:
+    apps = load_registry()
+    if args.action == "list":
+        for a in apps:
+            print(f"{a['slug']:<22} {a.get('bundle_id') or '-':<32} {a.get('repo') or '-'}")
+        return 0
+    if args.action == "show":
+        if not args.slug:
+            raise Fail("registry show <slug>")
+        print(json.dumps(find_app(apps, args.slug), indent=2, ensure_ascii=False))
+        return 0
+    errs = check_registry(apps)
+    for e in errs:
+        print(f"ERROR {e}")
+    print(f"registr: {len(apps)} appek, {len(errs)} chyb")
+    return 1 if errs else 0
+
+
+# ── doctor ──────────────────────────────────────────────────────────────────
+
+def dev_root() -> Path:
+    return Path(os.environ.get("DEV_ROOT", DIST_ROOT.parent))
+
+
+def app_checkout(app: dict) -> Path | None:
+    repo = app.get("repo")
+    name = repo.split("/")[-1] if repo else app["name"]
+    p = dev_root() / name
+    return p if p.is_dir() else None
+
+
+def _read(p: Path) -> str:
+    try:
+        return p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def doctor_checks(app: dict) -> list[tuple[str, str, str]]:
+    """Return (level, check, detail); level is ok | warn | error | skip."""
+    out: list[tuple[str, str, str]] = []
+    root = app_checkout(app)
+    if root is None:
+        return [("error", "checkout", f"repo appky nenalezeno pod DEV_ROOT ({app.get('repo') or app['name']})")]
+    appdir = root / (app.get("dir") or ".")
+    wf = root / ".github" / "workflows"
+    for name in ("release-ios.yml", "release-android.yml"):
+        out.append(("ok", name, "") if (wf / name).is_file()
+                   else ("error", name, "chybí; nainstaluj golden (align-project.sh)"))
+    for name in ("privacy.html", "support.html"):
+        out.append(("ok", f"docs/{name}", "") if (root / "docs" / name).is_file()
+                   else ("error", f"docs/{name}", "chybí stránka pro obchody (GitHub Pages)"))
+    icon = appdir / "ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png"
+    if icon.is_file():
+        out.append(("error", "ikona", "výchozí ikona Flutteru") if _sha256(icon) in FLUTTER_DEFAULT_ICONS
+                   else ("ok", "ikona", ""))
+    else:
+        out.append(("warn", "ikona", "1024 iOS ikona nenalezena"))
+    plist = _read(appdir / "ios/Runner/Info.plist")
+    if plist:
+        m = re.search(r"<key>ITSAppUsesNonExemptEncryption</key>\s*<(true|false)/>", plist)
+        out.append(("ok", "šifrování", "") if m and m.group(1) == "false"
+                   else ("warn", "šifrování", "ITSAppUsesNonExemptEncryption není false"))
+    android_wf = _read(wf / "release-android.yml")
+    if android_wf:
+        groups = re.findall(r"groups:\s*['\"]?([A-Za-z0-9_,-]+)", android_wf)
+        if not groups:
+            out.append(("warn", "firebase skupina", "groups: nenalezeno"))
+        elif all(g.lower() == "alfa" for g in groups):
+            lvl = "ok" if all(g == "alfa" for g in groups) else "warn"
+            out.append((lvl, "firebase skupina", "" if lvl == "ok" else "alias je 'alfa' malými písmeny"))
+        else:
+            out.append(("error", "firebase skupina", f"{groups} místo alfa"))
+        tracks = re.findall(r"track:\s*['\"]?([a-z]+)", android_wf)
+        if not tracks:
+            out.append(("warn", "play track", "nahrání do Play v CI chybí"))
+        elif any(t != "production" for t in tracks):
+            out.append(("error", "play track", f"{tracks}; má být production"))
+        else:
+            out.append(("ok", "play track", ""))
+    out.extend(price_findings(appdir))
+    if app.get("profile") == "kids" and _uses_telemetry(appdir):
+        out.append(("error", "telemetrie", "dětská appka používá ol1n_telemetry"))
+    if os.environ.get("DISTCTL_ALLOW_SECRET_LIST") == "1" and app.get("repo"):
+        out.append(secret_names_check(app["repo"]))
+    else:
+        out.append(("skip", "secrets", "výpis názvů vypnut (DISTCTL_ALLOW_SECRET_LIST=1)"))
+    return out
+
+
+PRICE_RE = re.compile(r"(?<![\d.])(\d{1,2}\.\d{2})(?![\d])")
+
+
+def price_findings(appdir: Path) -> list[tuple[str, str, str]]:
+    lib = appdir / "lib"
+    if not lib.is_dir():
+        return []
+    odd: dict[str, int] = {}
+    for f in lib.rglob("*.dart"):
+        text = _read(f)
+        if "price" not in text.lower() and "$" not in text:
+            continue
+        for line in text.splitlines():
+            low = line.lower()
+            if "price" not in low and "$" not in line:
+                continue
+            for m in PRICE_RE.finditer(line):
+                if m.group(1) not in KNOWN_PRICES:
+                    odd[m.group(1)] = odd.get(m.group(1), 0) + 1
+    if odd:
+        return [("warn", "ceny", "částky mimo úrovně: " + ", ".join(sorted(odd)))]
+    return [("ok", "ceny", "")]
+
+
+def _uses_telemetry(appdir: Path) -> bool:
+    return "ol1n_telemetry" in _read(appdir / "pubspec.yaml")
+
+
+def secret_names_check(repo: str) -> tuple[str, str, str]:
+    try:
+        r = subprocess.run(["gh", "secret", "list", "--repo", repo, "--json", "name"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return ("skip", "secrets", str(e))
+    if r.returncode != 0:
+        return ("skip", "secrets", "gh secret list selhal")
+    have = {x["name"] for x in json.loads(r.stdout or "[]")}
+    missing = [n for n, _ in SECRETS if n not in have and n != "FIREBASE_ANDROID_APP_ID"]
+    return ("error", "secrets", "chybí: " + ", ".join(missing)) if missing else ("ok", "secrets", "")
+
+
+def cmd_doctor(args) -> int:
+    apps = load_registry()
+    targets = apps if args.all else [find_app(apps, args.slug or "")]
+    worst = 0
+    for app in targets:
+        rows = doctor_checks(app)
+        print(f"## {app['slug']}")
+        for lvl, check, detail in rows:
+            print(f"  {lvl:<5} {check:<20} {detail}")
+            if lvl == "error":
+                worst = 1
+    return worst
+
+
+# ── iap ─────────────────────────────────────────────────────────────────────
+
+def iap_plan(app: dict, products: dict) -> list[dict]:
+    """Expand store/products.json into concrete products with derived prices."""
+    items = products.get("products")
+    if not isinstance(items, list):
+        raise Fail("store/products.json: chybí pole 'products'")
+    base = f"com.ol1n.{app['slug']}"
+    plan, packs = [], [p for p in items if isinstance(p, dict) and p.get("tier") == "pack"]
+    for p in items:
+        if not isinstance(p, dict) or "id" not in p or "tier" not in p:
+            raise Fail("každý produkt potřebuje 'id' a 'tier'")
+        for k in p:
+            if "price" in k.lower():
+                raise Fail(f"produkt {p['id']}: cena se nepíše, odvozuje se z úrovně ({k})")
+        tier = p["tier"]
+        if tier not in TIER_PRICE:
+            raise Fail(f"produkt {p['id']}: neznámá úroveň '{tier}' (pack, bundle, all, pass)")
+        if tier == "bundle" and len(p.get("packs", [])) <= 2:
+            raise Fail(f"produkt {p['id']}: bundle musí mít víc než 2 balíčky")
+        pid = p.get("product_id") or (f"{base}.pack.{p['id']}" if tier == "pack" else f"{base}.{p['id']}")
+        plan.append({"product_id": pid, "tier": tier, "price_usd": TIER_PRICE[tier],
+                     "type": "non-consumable"})
+        if tier == "all" and len(packs) > 0:
+            for suffix, price in ALL_STEPS.items():
+                plan.append({"product_id": pid + suffix, "tier": "all-step", "price_usd": price,
+                             "type": "non-consumable", "promoted": False})
+    return plan
+
+
+def cmd_iap(args) -> int:
+    app = find_app(load_registry(), args.slug)
+    root = app_checkout(app)
+    if root is None:
+        raise Fail("repo appky nenalezeno pod DEV_ROOT")
+    f = root / (app.get("dir") or ".") / "store" / "products.json"
+    if not f.is_file():
+        f = root / "store" / "products.json"
+    if not f.is_file():
+        raise Fail(f"chybí store/products.json v {root.name}")
+    plan = iap_plan(app, json.loads(_read(f)))
+    for p in plan:
+        print(f"{p['product_id']:<52} {p['tier']:<9} ${p['price_usd']}")
+    print("(jen plán; zápis do obchodů přijde s `iap sync`)")
+    return 0
+
+
+# ── secrets ─────────────────────────────────────────────────────────────────
+
+def secrets_plan(app: dict) -> list[tuple[str, str, bool]]:
+    """(name, source, available?) — checks file presence only, never reads contents."""
+    folder = app.get("folder") or app["name"]
+    rows = []
+    for name, src in SECRETS:
+        ok = True
+        if src.startswith("file:"):
+            rel = src[5:].replace("<folder>", folder)
+            if "*" in rel:
+                d, pat = rel.rsplit("/", 1)
+                ok = any((DIST_ROOT / d).glob(pat))
+            else:
+                ok = (DIST_ROOT / rel).exists()
+        if name == "FIREBASE_ANDROID_APP_ID":
+            ok = app.get("firebase_project") is not None
+        rows.append((name, src, ok))
+    return rows
+
+
+def cmd_secrets(args) -> int:
+    app = find_app(load_registry(), args.slug)
+    if not app.get("repo"):
+        raise Fail("v registru chybí 'repo'; doplň ho")
+    rows = secrets_plan(app)
+    for name, src, ok in rows:
+        print(f"  {'ok ' if ok else 'MISSING'} {name:<34} {src}")
+    if not args.apply:
+        print(f"dry run: {len(rows)} secrets pro {app['repo']}; naostro --apply")
+        return 0 if all(ok for *_, ok in rows) else 1
+    # Real path: values come from the vault and key files inside setup-gh-secrets.sh
+    # and go to `gh secret set` via stdin; nothing is printed.
+    script = DIST_ROOT / "scripts" / "setup-gh-secrets.sh"
+    cmd = [str(script), "--repo", app["repo"], "--app", app.get("folder") or app["name"]]
+    if app.get("bundle_id"):
+        cmd += ["--bundle-id", app["bundle_id"]]
+    return subprocess.call(cmd)
+
+
+# ── checklist ───────────────────────────────────────────────────────────────
+
+def checklist(app: dict) -> str:
+    v = lambda k: app.get(k) or "**doplň do apps.json**"
+    kids = app.get("profile") == "kids"
+    lines = [
+        f"# Ruční kroky: {app['name']}",
+        "",
+        "Hodnoty jsou z `apps.json`. Co API neumí, udělá session v Chromu podle tohoto seznamu",
+        "(přihlášení a 2FA dělá Olin).",
+        "",
+        "## App Store Connect",
+        f"- [ ] Záznam appky: `fastlane produce create --app_identifier {v('bundle_id')} "
+        f"--app_name \"{v('name')}\" --skip_devcenter` (nebo My Apps → + v "
+        "https://appstoreconnect.apple.com/apps).",
+        "- [ ] TestFlight → Internal Testing → skupina `Alfa`, automatická distribuce.",
+        "- [ ] App Privacy: štítky podle `formulare.md` v DevConventions "
+        f"({'Data Not Collected, Kids' if kids else 'podle telemetrie: ' + str(app.get('telemetry'))}).",
+        f"- [ ] Privacy URL `https://lioilsources.github.io/{(app.get('repo') or '<Repo>').split('/')[-1]}/privacy.html`, "
+        "support `…/support.html`, kontakt `business@olin.now`.",
+        "",
+        "## Google Play (vývojářský účet „Ol1n“)",
+        f"- [ ] Vytvořit appku, balíček `{app.get('play_package') or app.get('bundle_id') or '**doplň**'}`, "
+        "https://play.google.com/console",
+        "- [ ] Dotazník IARC (hodnocení obsahu).",
+        f"- [ ] Cílová skupina a obsah{': program Families' if kids else ''}.",
+        "- [ ] Bezpečnost dat podle `formulare.md`.",
+        "- [ ] Release jde na track `production`.",
+        "",
+        "## Firebase App Distribution",
+        f"- [ ] Android appka v projektu `{app.get('firebase_project') or 'p2'}` (alias; nové appky do p2), skupina `alfa`.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def cmd_checklist(args) -> int:
+    sys.stdout.write(checklist(find_app(load_registry(), args.slug)))
+    return 0
+
+
+# ── main ────────────────────────────────────────────────────────────────────
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="distctl", description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("registry")
+    r.add_argument("action", choices=["list", "show", "check"])
+    r.add_argument("slug", nargs="?")
+    d = sub.add_parser("doctor")
+    d.add_argument("slug", nargs="?")
+    d.add_argument("--all", action="store_true")
+    i = sub.add_parser("iap")
+    i.add_argument("action", choices=["plan"])
+    i.add_argument("slug")
+    s = sub.add_parser("secrets")
+    s.add_argument("action", choices=["sync"])
+    s.add_argument("slug")
+    s.add_argument("--apply", action="store_true", help="really set the secrets")
+    s.add_argument("--dry-run", action="store_true", help="default; kept for clarity")
+    c = sub.add_parser("checklist")
+    c.add_argument("slug")
+    args = ap.parse_args(argv)
+    if args.cmd == "doctor" and not args.all and not args.slug:
+        ap.error("doctor <slug> | --all")
+    handler = {"registry": cmd_registry, "doctor": cmd_doctor, "iap": cmd_iap,
+               "secrets": cmd_secrets, "checklist": cmd_checklist}[args.cmd]
+    try:
+        return handler(args)
+    except Fail as e:
+        print(f"distctl: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

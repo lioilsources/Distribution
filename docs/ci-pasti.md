@@ -181,3 +181,16 @@ a `APP_STORE_CONNECT_API_KEY_BASE64`. `setup-gh-secrets.sh` nastavuje tyto i sta
 | iOS job čeká `Waiting for a runner to pick up this job` a zruší se | Hostovaný `xcode-27` nemá volný runner | `setup-m2-runner.sh` + `IOS_RUNNER` (viz Self-hosted) |
 | `No DEVELOPER_DIR on this runner` / `No Xcode at …` | Runner bez `DEVELOPER_DIR` v `.env` nebo špatná `IOS_DEVELOPER_DIR` | Znovu `setup-m2-runner.sh`, opravit proměnnou |
 | `Run Release iOS has already completed` | `gh run watch` zachytil starý run | Zkontrolovat ID nového runu: `gh run list --limit 3` |
+
+## Pasti obchodů a fastlane (hlásí sessions, plán DevConventions 07)
+
+| Příznak | Příčina | Fix |
+|---------|---------|-----|
+| Hodnoty z Deliverfile (i klíče) v logu runu | fastlane vypisuje konfiguraci | klíče předávat přes env a soubor, ne v Deliverfile; log po runu zkontrolovat |
+| `deliver` padá při odeslání do review | chybí `review_information` (kontakt, poznámky) | doplnit `review_information`, kontakt `business@olin.now` |
+| `supply` hlásí chybějící release | `supply` chce existující release na tracku | první AAB nahrát jako koncept (`release_status: draft`), pak povýšit |
+| `lintVital` padá u nákupů | `in_app_purchase_android` a lint release buildu | `lint { checkReleaseBuilds = false }` nebo upgrade pluginu, ověřit v Kiranu |
+| `video_player` nejde přeložit na macOS 15 | runner `macos-15` proti Xcode 27 | macOS build na `macos-26` nebo self-hosted M2 |
+| Appka „neexistuje“ v ASC nebo Play | bundle id a package rozlišují velikost písmen | brát `bundle_id` z `apps.json` (`distctl registry show`) |
+| Upload do Firebase projde, e-mail nepřijde | alias skupiny není `alfa` | `distctl doctor <appka>` hlídá `groups:` |
+
