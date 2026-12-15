@@ -1,0 +1,162 @@
+"""Tests for bin/distctl. Stdlib only, temp dirs, no network."""
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+_loader = importlib.machinery.SourceFileLoader("distctl", str(ROOT / "bin" / "distctl"))
+_spec = importlib.util.spec_from_loader("distctl", _loader)
+distctl = importlib.util.module_from_spec(_spec)
+_loader.exec_module(distctl)
+
+
+def app(**kw):
+    base = {k: None for k in distctl.FIELDS}
+    base.update(slug="demo", name="Demo", folder="Demo")
+    base.update(kw)
+    return base
+
+
+class RegistryTest(unittest.TestCase):
+    def test_repo_registry_is_valid(self):
+        apps = distctl.load_registry(ROOT / "apps.json")
+        self.assertEqual(distctl.check_registry(apps), [])
+
+    def test_duplicates_and_bundle_pattern(self):
+        apps = [app(bundle_id="com.ol1n.demo"), app(bundle_id="com.ol1n.Demo"),
+                app(slug="old", name="Old", bundle_id="com.ab.old")]
+        errs = "\n".join(distctl.check_registry(apps))
+        self.assertIn("duplicitní slug", errs)
+        self.assertIn("duplicitní bundle_id", errs)
+        self.assertIn("mimo com.ol1n", errs)
+
+    def test_legacy_bundle_allowed(self):
+        self.assertEqual(distctl.check_registry([app(bundle_id="com.ab.old", legacy=True)]), [])
+
+    def test_kids_cannot_measure(self):
+        errs = distctl.check_registry([app(profile="kids", telemetry=True)])
+        self.assertTrue(any("nesmí měřit" in e for e in errs))
+
+    def test_missing_field_and_unknown_field(self):
+        a = app(); del a["langs"]; a["team_id"] = "x"
+        errs = "\n".join(distctl.check_registry([a]))
+        self.assertIn("chybí pole 'langs'", errs)
+        self.assertIn("neznámé pole 'team_id'", errs)
+
+    def test_firebase_alias_not_id(self):
+        errs = distctl.check_registry([app(firebase_project="app-distribution-xyz")])
+        self.assertTrue(any("alias" in e for e in errs))
+
+    def test_find_app_by_name(self):
+        self.assertEqual(distctl.find_app([app()], "DEMO")["slug"], "demo")
+        with self.assertRaises(distctl.Fail):
+            distctl.find_app([app()], "nope")
+
+
+class IapTest(unittest.TestCase):
+    def test_prices_derived_from_tier(self):
+        plan = distctl.iap_plan(app(), {"products": [
+            {"id": "cars", "tier": "pack"}, {"id": "dinos", "tier": "pack"},
+            {"id": "all", "tier": "all"}]})
+        by = {p["product_id"]: p["price_usd"] for p in plan}
+        self.assertEqual(by["com.ol1n.demo.pack.cars"], "0.99")
+        self.assertEqual(by["com.ol1n.demo.all"], "4.99")
+        self.assertEqual(by["com.ol1n.demo.all_s1"], "3.99")
+        self.assertEqual(by["com.ol1n.demo.all_s4"], "0.99")
+
+    def test_explicit_price_is_error(self):
+        with self.assertRaises(distctl.Fail):
+            distctl.iap_plan(app(), {"products": [{"id": "x", "tier": "pack", "price": "1.49"}]})
+
+    def test_small_bundle_is_error(self):
+        with self.assertRaises(distctl.Fail):
+            distctl.iap_plan(app(), {"products": [{"id": "b", "tier": "bundle", "packs": ["a", "b"]}]})
+
+    def test_unknown_tier(self):
+        with self.assertRaises(distctl.Fail):
+            distctl.iap_plan(app(), {"products": [{"id": "x", "tier": "gold"}]})
+
+
+class DoctorTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["DEV_ROOT"] = self.tmp.name
+        os.environ.pop("DISTCTL_ALLOW_SECRET_LIST", None)
+        self.repo = Path(self.tmp.name) / "Demo"
+        (self.repo / ".github/workflows").mkdir(parents=True)
+        (self.repo / "docs").mkdir()
+        (self.repo / "lib").mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+        os.environ.pop("DEV_ROOT", None)
+
+    def levels(self, a):
+        return {c: lvl for lvl, c, _ in distctl.doctor_checks(a)}
+
+    def test_missing_everything(self):
+        lv = self.levels(app())
+        self.assertEqual(lv["release-ios.yml"], "error")
+        self.assertEqual(lv["docs/privacy.html"], "error")
+        self.assertEqual(lv["secrets"], "skip")
+
+    def test_good_app(self):
+        (self.repo / ".github/workflows/release-ios.yml").write_text("x")
+        (self.repo / ".github/workflows/release-android.yml").write_text(
+            "groups: alfa\n  track: production\n")
+        (self.repo / "docs/privacy.html").write_text("x")
+        (self.repo / "docs/support.html").write_text("x")
+        (self.repo / "lib/shop.dart").write_text("const price = '\\$0.99'; // all 4.99\n")
+        lv = self.levels(app())
+        for k in ("release-ios.yml", "docs/privacy.html", "firebase skupina", "play track", "ceny"):
+            self.assertEqual(lv[k], "ok", k)
+
+    def test_wrong_track_group_price(self):
+        (self.repo / ".github/workflows/release-android.yml").write_text(
+            "groups: testers\n  track: internal\n")
+        (self.repo / "lib/shop.dart").write_text("final price = 1.49;\n")
+        lv = self.levels(app())
+        self.assertEqual(lv["firebase skupina"], "error")
+        self.assertEqual(lv["play track"], "error")
+        self.assertEqual(lv["ceny"], "warn")
+
+    def test_kids_with_telemetry(self):
+        (self.repo / "pubspec.yaml").write_text("dependencies:\n  ol1n_telemetry:\n")
+        lv = self.levels(app(profile="kids"))
+        self.assertEqual(lv["telemetrie"], "error")
+
+    def test_missing_checkout(self):
+        rows = distctl.doctor_checks(app(name="Nope", slug="nope"))
+        self.assertEqual(rows[0][0], "error")
+
+
+class SecretsAndChecklistTest(unittest.TestCase):
+    def test_dry_run_lists_names_only(self):
+        rows = distctl.secrets_plan(app(repo="lioilsources/Demo"))
+        names = [n for n, _, _ in rows]
+        self.assertIn("ANDROID_KEYSTORE_BASE64", names)
+        self.assertIn("IOS_PROVISION_PROFILE_BASE64", names)
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_checklist_has_no_ids_and_names_account(self):
+        text = distctl.checklist(app(bundle_id="com.ol1n.demo", repo="lioilsources/Demo", profile="kids"))
+        self.assertIn("„Ol1n“", text)
+        self.assertIn("com.ol1n.demo", text)
+        self.assertIn("Families", text)
+        self.assertIn("production", text)
+
+    def test_cli_registry_check(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = distctl.main(["registry", "check"])
+        self.assertEqual(rc, 0, buf.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

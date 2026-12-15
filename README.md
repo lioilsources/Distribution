@@ -5,6 +5,28 @@ Secrets se nastavují skriptem — jednou za app, pak se vše tahá z Bitwardenu
 
 ---
 
+## distctl (jeden nástroj místo Chromu)
+
+`bin/distctl`, Python 3 bez závislostí. Registr appek je `apps.json` (jediný zdroj; neznámé hodnoty
+jsou `null`, nic se nedomýšlí). Sessions pouštějí všechno kromě `bootstrap-machine`.
+
+```
+bin/distctl registry list | show <appka> | check
+bin/distctl doctor <appka> | --all        # jen čte: workflowy, privacy/support, ikona, alfa, track, ceny
+bin/distctl iap plan <appka>              # store/products.json → produkty a ceny z úrovní
+bin/distctl secrets sync <appka> [--apply] # bez --apply jen názvy secrets, co je k dispozici
+bin/distctl checklist <appka>             # ruční kroky v obchodech s hodnotami z registru
+```
+
+- Ceny se v `store/products.json` nepíšou: `pack` 0,99, `bundle` 1,99 (víc než 2 balíčky),
+  `all` 4,99 se stupni `_s1`–`_s4`, `pass` 49,99. Explicitní cena je chyba.
+- `secrets sync --apply` volá `scripts/setup-gh-secrets.sh`; hodnoty nikdy nevypisuje.
+- `doctor` čte repa appek pod `DEV_ROOT` (výchozí: nadřazená složka Distribution). Názvy
+  secrets kontroluje jen s `DISTCTL_ALLOW_SECRET_LIST=1`.
+- Zatím chybí: `bootstrap-machine`, `provision`, `release`, `store`, `iap sync`, `submit`, `forms`.
+
+---
+
 ## Adresářová struktura
 
 ```
