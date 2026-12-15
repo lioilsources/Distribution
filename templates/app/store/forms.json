@@ -1,0 +1,7 @@
+{
+  "profile": "app",
+  "telemetry": false,
+  "iap": true,
+  "kids_age_band": null,
+  "_note": "Odpovědi odvodí `distctl forms` z profilu podle shared/stores/formulare.md. Sem patří jen odchylky schválené Olinem."
+}

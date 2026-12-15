@@ -13,17 +13,35 @@ jsou `null`, nic se nedomýšlí). Sessions pouštějí všechno kromě `bootstr
 ```
 bin/distctl registry list | show <appka> | check
 bin/distctl doctor <appka> | --all        # jen čte: workflowy, privacy/support, ikona, alfa, track, ceny
-bin/distctl iap plan <appka>              # store/products.json → produkty a ceny z úrovní
+bin/distctl new <appka> --name N --repo lioilsources/X --path <checkout> [--profile kids|game|app]
+bin/distctl provision <appka> [--apply]   # App ID, profil, TestFlight Alfa, Firebase (p2), keystore
 bin/distctl secrets sync <appka> [--apply] # bez --apply jen názvy secrets, co je k dispozici
+bin/distctl release <appka> --tag vX.Y.Z[-alpha.N] [--store] [--apply]
+bin/distctl store pull|push <appka> [--apply]  # texty ze store/listing/<jazyk>.json
+bin/distctl iap plan|sync <appka> [--apply]    # store/products.json → produkty a ceny z úrovní
+bin/distctl forms <appka>                 # odpovědi do formulářů podle profilu (formulare.md)
 bin/distctl checklist <appka>             # ruční kroky v obchodech s hodnotami z registru
 ```
+
+Bez `--apply` vše jen vypíše plán (požadavky na API, příkazy). Podpříkazy nad rámec
+registru a doctoru jsou v `dctl/`.
 
 - Ceny se v `store/products.json` nepíšou: `pack` 0,99, `bundle` 1,99 (víc než 2 balíčky),
   `all` 4,99 se stupni `_s1`–`_s4`, `pass` 49,99. Explicitní cena je chyba.
 - `secrets sync --apply` volá `scripts/setup-gh-secrets.sh`; hodnoty nikdy nevypisuje.
 - `doctor` čte repa appek pod `DEV_ROOT` (výchozí: nadřazená složka Distribution). Názvy
   secrets kontroluje jen s `DISTCTL_ALLOW_SECRET_LIST=1`.
-- Zatím chybí: `bootstrap-machine`, `provision`, `release`, `store`, `iap sync`, `submit`, `forms`.
+- `release`: tag `-alpha.N`/`-beta.N` pustí session sama (testeři). Čistý `vX.Y.Z` a `--store`
+  chtějí Olinovo „vydej do obchodu“ v chatu, předané jako `DISTCTL_OWNER_SAID="vydej do obchodu"`.
+- `--apply` u `provision`, `store`, `iap sync` čte klíče z disku (ASC přes `DISTCTL_ASC_KEY_ID`,
+  `DISTCTL_ASC_ISSUER`; Play přes `DISTCTL_PLAY_SA`; Firebase projekt přes
+  `DISTCTL_FIREBASE_P2`). Hodnoty nastaví `bootstrap-machine`, do repa nepatří.
+- Šablona repa appky: `templates/app/` (`store/listing`, `store/products.json`, `store/forms.json`,
+  volající workflow `release.yml`).
+- Volatelné workflowy: `.github/workflows/release-{ios,android}.yml` generuje
+  `scripts/gen-reusable.py` ze zlatých kopií ve `workflows/`; CI hlídá, že sedí. Appka je volá
+  přes `@v1`: tag `v1` založí Olin, až to ověří na jedné appce.
+- Zatím chybí: `bootstrap-machine`, `submit`.
 
 ---
 
