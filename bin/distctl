@@ -91,7 +91,9 @@ SECRETS = [
     ("ANDROID_KEYSTORE_BASE64", "file:Android/<folder>/upload-keystore.jks"),
     ("ANDROID_KEYSTORE_PASSWORD", "vault"), ("ANDROID_KEY_ALIAS", "const:upload"),
     ("ANDROID_KEY_PASSWORD", "vault"),
-    ("FIREBASE_SERVICE_ACCOUNT_KEY", "file:Android/Firebase"),
+    # One key for both Firebase projects: the p1 service account also has
+    # "Firebase App Distribution Admin" in p2. Never add a second key there.
+    ("FIREBASE_SERVICE_ACCOUNT_KEY", "file:Android/_GoogleConsole/Firebase"),
     ("FIREBASE_ANDROID_APP_ID", "file:Android/<folder>/google-services.json"),
 ]
 # What fills a missing local source; nothing is ever copied from another machine.
@@ -99,7 +101,7 @@ SOURCE_HINT = {
     "Apple/_Keys": "ASC API klíč (.p8) z Bitwardenu",
     "Apple/<folder>": "profil: distctl provision <slug> --apply",
     "Android/<folder>/upload-keystore.jks": "upload keystore z Bitwardenu (nebo sdílený, R5)",
-    "Android/Firebase": "Firebase service account JSON z Bitwardenu",
+    "Android/_GoogleConsole/Firebase": "Firebase service account JSON z Bitwardenu",
     "Android/<folder>/google-services.json": "Firebase Android appka: distctl provision, pak stáhnout google-services.json",
 }
 # Placeholders the app template ships with; distctl new replaces them.

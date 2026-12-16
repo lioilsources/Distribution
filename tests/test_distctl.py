@@ -235,7 +235,7 @@ class SecretsAndChecklistTest(unittest.TestCase):
 
     def test_missing_sources_get_hints_and_apply_refused(self):
         rows = [("IOS_PROVISION_PROFILE_BASE64", "file:Apple/<folder>/*.mobileprovision", False),
-                ("FIREBASE_SERVICE_ACCOUNT_KEY", "file:Android/Firebase", False),
+                ("FIREBASE_SERVICE_ACCOUNT_KEY", "file:Android/_GoogleConsole/Firebase", False),
                 ("IOS_TEAM_ID", "vault", None)]
         hints = distctl.missing_hints(rows)
         self.assertEqual(len(hints), 2)
