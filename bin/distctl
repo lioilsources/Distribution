@@ -73,8 +73,20 @@ SECRETS = [
     ("ANDROID_KEYSTORE_PASSWORD", "vault"), ("ANDROID_KEY_ALIAS", "const:upload"),
     ("ANDROID_KEY_PASSWORD", "vault"),
     ("FIREBASE_SERVICE_ACCOUNT_KEY", "file:Android/Firebase"),
-    ("FIREBASE_ANDROID_APP_ID", "firebase"),
+    ("FIREBASE_ANDROID_APP_ID", "file:Android/<folder>/google-services.json"),
 ]
+# What fills a missing local source; nothing is ever copied from another machine.
+SOURCE_HINT = {
+    "Apple/_Keys": "ASC API klíč (.p8) z Bitwardenu",
+    "Apple/<folder>": "profil: distctl provision <slug> --apply",
+    "Android/<folder>/upload-keystore.jks": "upload keystore z Bitwardenu (nebo sdílený, R5)",
+    "Android/Firebase": "Firebase service account JSON z Bitwardenu",
+    "Android/<folder>/google-services.json": "Firebase Android appka: distctl provision, pak stáhnout google-services.json",
+}
+# Placeholders the app template ships with; distctl new replaces them.
+TEMPLATE_MARKERS = ("__APP_DIR__", "__APP_NAME__", "__BUNDLE_ID__", "__REPO__",
+                    "AppName", "com.ol1n.appname")
+REUSABLE = "lioilsources/Distribution/.github/workflows/release-{}.yml@"
 
 
 class Fail(Exception):
@@ -143,6 +155,9 @@ def check_registry(apps: list[dict]) -> list[str]:
         fp = a.get("firebase_project")
         if fp is not None and fp not in FIREBASE_ALIASES:
             errs.append(f"{where}: firebase_project je alias {sorted(FIREBASE_ALIASES)}, ne ID projektu")
+        repo = a.get("repo")
+        if isinstance(repo, str) and not re.match(r"^[\w.-]+/[\w.-]+$", repo):
+            errs.append(f"{where}: repo má tvar vlastník/název (lioilsources/{repo})")
         if a.get("tier") is not None and a["tier"] not in ("free", "paid", "iap"):
             errs.append(f"{where}: tier musí být free, paid nebo iap")
     return errs
@@ -172,11 +187,23 @@ def dev_root() -> Path:
     return Path(os.environ.get("DEV_ROOT", DIST_ROOT.parent))
 
 
-def app_checkout(app: dict) -> Path | None:
+def app_checkout(app: dict, path=None) -> Path | None:
+    """The app's checkout: --path if given, else DEV_ROOT/<repo name|folder|name>."""
+    if path:
+        p = Path(path).expanduser()
+        return p if p.is_dir() else None
     repo = app.get("repo")
-    name = repo.split("/")[-1] if repo else app["name"]
-    p = dev_root() / name
-    return p if p.is_dir() else None
+    for name in (repo.split("/")[-1] if repo else None, app.get("folder"), app.get("name")):
+        if name and (dev_root() / name).is_dir():
+            return dev_root() / name
+    return None
+
+
+def repo_full(app: dict) -> str | None:
+    repo = app.get("repo")
+    if not repo:
+        return None
+    return repo if "/" in repo else f"lioilsources/{repo}"
 
 
 def _read(p: Path) -> str:
@@ -194,20 +221,89 @@ def _sha256(p: Path) -> str:
     return h.hexdigest()
 
 
-def doctor_checks(app: dict) -> list[tuple[str, str, str]]:
+def release_workflows(wf: Path) -> tuple[str, dict[str, str]]:
+    """('caller', {platform: text}) when a workflow calls the reusable ones in Distribution
+    (distctl new, templates/app), ('golden', …) for release-{ios,android}.yml copies."""
+    found: dict[str, str] = {}
+    for f in sorted(wf.glob("*.yml")) if wf.is_dir() else []:
+        text = _read(f)
+        for plat in ("ios", "android"):
+            if REUSABLE.format(plat) in text:
+                found[plat] = text
+    if found:
+        return "caller", found
+    return "golden", {plat: _read(wf / f"release-{plat}.yml") for plat in ("ios", "android")
+                      if (wf / f"release-{plat}.yml").is_file()}
+
+
+def bundle_findings(app: dict, appdir: Path) -> list[tuple[str, str, str]]:
+    """Android applicationId and iOS bundle id in the project against the registry."""
+    out = []
+    pkg = app.get("play_package") or app.get("bundle_id")
+    for f in ("android/app/build.gradle.kts", "android/app/build.gradle"):
+        m = re.search(r"applicationId\s*=?\s*[\"']([^\"']+)", _read(appdir / f))
+        if m:
+            out.append(("ok", "android applicationId", "") if not pkg or m.group(1) == pkg
+                       else ("error", "android applicationId", f"{m.group(1)}, registr {pkg}"))
+            break
+    bid = app.get("bundle_id")
+    ids = set(re.findall(r"PRODUCT_BUNDLE_IDENTIFIER = \"?([\w.-]+)\"?;",
+                         _read(appdir / "ios/Runner.xcodeproj/project.pbxproj")))
+    ids = {i for i in ids if not i.endswith("RunnerTests")}
+    if ids and bid:
+        out.append(("ok", "ios bundle id", "") if ids == {bid}
+                   else ("error", "ios bundle id", f"{', '.join(sorted(ids))}, registr {bid}"))
+    return out
+
+
+def listing_findings(root: Path) -> list[tuple[str, str, str]]:
+    """Fields still equal to the template's placeholder text."""
+    tpl_dir = DIST_ROOT / "templates/app/store/listing"
+    out = []
+    for f in sorted((root / "store" / "listing").glob("*.json")):
+        try:
+            data, tpl = json.loads(_read(f)), json.loads(_read(tpl_dir / f.name) or "{}")
+        except json.JSONDecodeError:
+            out.append(("error", f"listing {f.name}", "neplatný JSON"))
+            continue
+        same = [k for k, v in data.items() if k in tpl and v == tpl[k]]
+        if same:
+            out.append(("warn", f"listing {f.name}", "zástupný text: " + ", ".join(same)))
+    return out
+
+
+def doctor_checks(app: dict, path=None) -> list[tuple[str, str, str]]:
     """Return (level, check, detail); level is ok | warn | error | skip."""
     out: list[tuple[str, str, str]] = []
-    root = app_checkout(app)
+    root = app_checkout(app, path)
     if root is None:
-        return [("error", "checkout", f"repo appky nenalezeno pod DEV_ROOT ({app.get('repo') or app['name']})")]
+        where = path or f"DEV_ROOT/{(app.get('repo') or app['name']).split('/')[-1]}"
+        return [("error", "checkout", f"repo appky nenalezeno ({where}); zadej --path")]
     appdir = root / (app.get("dir") or ".")
     wf = root / ".github" / "workflows"
-    for name in ("release-ios.yml", "release-android.yml"):
-        out.append(("ok", name, "") if (wf / name).is_file()
-                   else ("error", name, "chybí; nainstaluj golden (align-project.sh)"))
+    mode, wfs = release_workflows(wf)
+    for plat in ("ios", "android"):
+        name = f"release-{plat}.yml"
+        if plat not in wfs:
+            out.append(("error", name, "chybí workflow; distctl new (volá golden @v1) nebo align-project.sh"))
+            continue
+        left = [m for m in TEMPLATE_MARKERS if m in wfs[plat]]
+        if left:
+            out.append(("error", name, "zástupné hodnoty ze šablony: " + ", ".join(left)))
+        elif mode == "caller" and app.get("bundle_id") and app["bundle_id"] not in wfs[plat]:
+            out.append(("error", name, f"bundle_id {app['bundle_id']} ve workflowu chybí"))
+        else:
+            out.append(("ok", name, mode))
+    out.extend(bundle_findings(app, appdir))
+    out.extend(listing_findings(root))
     for name in ("privacy.html", "support.html"):
-        out.append(("ok", f"docs/{name}", "") if (root / "docs" / name).is_file()
-                   else ("error", f"docs/{name}", "chybí stránka pro obchody (GitHub Pages)"))
+        page = root / "docs" / name
+        if not page.is_file():
+            out.append(("error", f"docs/{name}", "chybí stránka pro obchody (GitHub Pages); distctl new"))
+        elif "distctl: describe exactly" in _read(page):
+            out.append(("warn", f"docs/{name}", "šablona; popiš sběr dat podle data_collected"))
+        else:
+            out.append(("ok", f"docs/{name}", ""))
     icon = appdir / "ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png"
     if icon.is_file():
         out.append(("error", "ikona", "výchozí ikona Flutteru") if _sha256(icon) in FLUTTER_DEFAULT_ICONS
@@ -219,7 +315,9 @@ def doctor_checks(app: dict) -> list[tuple[str, str, str]]:
         m = re.search(r"<key>ITSAppUsesNonExemptEncryption</key>\s*<(true|false)/>", plist)
         out.append(("ok", "šifrování", "") if m and m.group(1) == "false"
                    else ("warn", "šifrování", "ITSAppUsesNonExemptEncryption není false"))
-    android_wf = _read(wf / "release-android.yml")
+    android_wf = wfs.get("android", "")
+    if mode == "caller":  # groups and tracks live in the reusable workflow
+        android_wf = _read(DIST_ROOT / ".github/workflows/release-android.yml")
     if android_wf:
         groups = re.findall(r"groups:\s*['\"]?([A-Za-z0-9_,-]+)", android_wf)
         if not groups:
@@ -239,11 +337,14 @@ def doctor_checks(app: dict) -> list[tuple[str, str, str]]:
     out.extend(price_findings(appdir))
     if app.get("profile") == "kids" and _uses_telemetry(appdir):
         out.append(("error", "telemetrie", "dětská appka používá ol1n_telemetry"))
-    if os.environ.get("DISTCTL_ALLOW_SECRET_LIST") == "1" and app.get("repo"):
-        out.append(secret_names_check(app["repo"]))
-    else:
-        out.append(("skip", "secrets", "výpis názvů vypnut (DISTCTL_ALLOW_SECRET_LIST=1)"))
+    out.append(secret_names_check(repo_full(app)) if secret_list_on() and app.get("repo")
+               else ("skip", "secrets", "výpis názvů vypnut (DISTCTL_ALLOW_SECRET_LIST=0)"))
     return out
+
+
+def secret_list_on() -> bool:
+    """`gh secret list` prints names only; on unless DISTCTL_ALLOW_SECRET_LIST=0."""
+    return os.environ.get("DISTCTL_ALLOW_SECRET_LIST", "1") != "0"
 
 
 PRICE_RE = re.compile(r"(?<![\d.])(\d{1,2}\.\d{2})(?![\d])")
@@ -283,7 +384,7 @@ def secret_names_check(repo: str) -> tuple[str, str, str]:
     if r.returncode != 0:
         return ("skip", "secrets", "gh secret list selhal")
     have = {x["name"] for x in json.loads(r.stdout or "[]")}
-    missing = [n for n, _ in SECRETS if n not in have and n != "FIREBASE_ANDROID_APP_ID"]
+    missing = [n for n, _ in SECRETS if n not in have]
     return ("error", "secrets", "chybí: " + ", ".join(missing)) if missing else ("ok", "secrets", "")
 
 
@@ -292,7 +393,7 @@ def cmd_doctor(args) -> int:
     targets = apps if args.all else [find_app(apps, args.slug or "")]
     worst = 0
     for app in targets:
-        rows = doctor_checks(app)
+        rows = doctor_checks(app, None if args.all else args.path)
         print(f"## {app['slug']}")
         for lvl, check, detail in rows:
             print(f"  {lvl:<5} {check:<20} {detail}")
@@ -333,9 +434,9 @@ def iap_plan(app: dict, products: dict) -> list[dict]:
 
 def cmd_iap(args) -> int:
     app = find_app(load_registry(), args.slug)
-    root = app_checkout(app)
+    root = app_checkout(app, getattr(args, "path", None))
     if root is None:
-        raise Fail("repo appky nenalezeno pod DEV_ROOT")
+        raise Fail("repo appky nenalezeno pod DEV_ROOT; zadej --path")
     f = root / (app.get("dir") or ".") / "store" / "products.json"
     if not f.is_file():
         f = root / "store" / "products.json"
@@ -350,23 +451,36 @@ def cmd_iap(args) -> int:
 
 # ── secrets ─────────────────────────────────────────────────────────────────
 
-def secrets_plan(app: dict) -> list[tuple[str, str, bool]]:
-    """(name, source, available?) — checks file presence only, never reads contents."""
+def secrets_plan(app: dict) -> list[tuple[str, str, bool | None]]:
+    """(name, source, available?) — checks file presence only, never reads contents.
+    None: the value is in Bitwarden or constant; not checked here."""
     folder = app.get("folder") or app["name"]
     rows = []
     for name, src in SECRETS:
-        ok = True
+        ok = None
         if src.startswith("file:"):
             rel = src[5:].replace("<folder>", folder)
             if "*" in rel:
                 d, pat = rel.rsplit("/", 1)
                 ok = any((DIST_ROOT / d).glob(pat))
+            elif rel.endswith(("Firebase", "_Keys")):
+                ok = any((DIST_ROOT / rel).glob("*.json" if rel.endswith("Firebase") else "*.p8"))
             else:
-                ok = (DIST_ROOT / rel).exists()
-        if name == "FIREBASE_ANDROID_APP_ID":
-            ok = app.get("firebase_project") is not None
+                ok = (DIST_ROOT / rel).is_file()
         rows.append((name, src, ok))
     return rows
+
+
+def missing_hints(rows) -> list[str]:
+    hints = []
+    for _, src, ok in rows:
+        if ok is False:
+            for key, hint in SOURCE_HINT.items():
+                if src[5:].startswith(key):
+                    if hint not in hints:
+                        hints.append(hint)
+                    break
+    return hints
 
 
 def cmd_secrets(args) -> int:
@@ -375,14 +489,23 @@ def cmd_secrets(args) -> int:
         raise Fail("v registru chybí 'repo'; doplň ho")
     rows = secrets_plan(app)
     for name, src, ok in rows:
-        print(f"  {'ok ' if ok else 'MISSING'} {name:<34} {src}")
+        mark = {True: "ok     ", False: "MISSING", None: "vault  "}[ok]
+        print(f"  {mark} {name:<34} {src}")
+    missing = [n for n, _, ok in rows if ok is False]
+    if missing:
+        print("Na tomhle stroji chybí zdroje. Doplní je `distctl bootstrap-machine` (zatím není) "
+              "nebo Olin z Bitwardenu; nic nekopíruj z jiného stroje:")
+        for h in missing_hints(rows):
+            print(f"  - {h}")
     if not args.apply:
-        print(f"dry run: {len(rows)} secrets pro {app['repo']}; naostro --apply")
-        return 0 if all(ok for *_, ok in rows) else 1
+        print(f"dry run: {len(rows)} secrets pro {repo_full(app)}; naostro --apply")
+        return 1 if missing else 0
+    if missing:
+        raise Fail("--apply odmítnuto: chybí " + ", ".join(missing))
     # Real path: values come from the vault and key files inside setup-gh-secrets.sh
     # and go to `gh secret set` via stdin; nothing is printed.
     script = DIST_ROOT / "scripts" / "setup-gh-secrets.sh"
-    cmd = [str(script), "--repo", app["repo"], "--app", app.get("folder") or app["name"]]
+    cmd = [str(script), "--repo", repo_full(app), "--app", app.get("folder") or app["name"]]
     if app.get("bundle_id"):
         cmd += ["--bundle-id", app["bundle_id"]]
     return subprocess.call(cmd)
@@ -404,8 +527,8 @@ def checklist(app: dict) -> str:
         f"--app_name \"{v('name')}\" --skip_devcenter` (nebo My Apps → + v "
         "https://appstoreconnect.apple.com/apps).",
         "- [ ] TestFlight → Internal Testing → skupina `Alfa`, automatická distribuce.",
-        "- [ ] App Privacy: štítky podle `formulare.md` v DevConventions "
-        f"({'Data Not Collected, Kids' if kids else 'podle telemetrie: ' + str(app.get('telemetry'))}).",
+        f"- [ ] App Privacy: štítky z `distctl forms {app['slug']}` (čte store/forms.json data_collected)"
+        f"{', Kids kategorie' if kids else ''}.",
         f"- [ ] Privacy URL `https://lioilsources.github.io/{(app.get('repo') or '<Repo>').split('/')[-1]}/privacy.html`, "
         "support `…/support.html`, kontakt `business@olin.now`.",
         "",
@@ -439,10 +562,12 @@ def main(argv=None) -> int:
     d = sub.add_parser("doctor")
     d.add_argument("slug", nargs="?")
     d.add_argument("--all", action="store_true")
+    d.add_argument("--path", help="checkout repa appky (jinak DEV_ROOT/<repo>)")
     i = sub.add_parser("iap")
     i.add_argument("action", choices=["plan", "sync"])
     i.add_argument("slug")
     i.add_argument("--apply", action="store_true")
+    i.add_argument("--path", help="checkout repa appky")
     s = sub.add_parser("secrets")
     s.add_argument("action", choices=["sync"])
     s.add_argument("slug")

@@ -1,7 +1,8 @@
 {
   "profile": "app",
   "telemetry": false,
-  "iap": true,
+  "iap": false,
   "kids_age_band": null,
-  "_note": "Odpovědi odvodí `distctl forms` z profilu podle shared/stores/formulare.md. Sem patří jen odchylky schválené Olinem."
+  "data_collected": null,
+  "_note": "distctl forms odvodí odpovědi z profilu podle shared/stores/formulare.md. data_collected: seznam typů dat, která appka sbírá nebo posílá ze zařízení (photos, face, user_content, email, location, audio, contacts, purchases, diagnostics); [] = nic. Dokud je null, forms o sběru dat nic netvrdí. Další odchylky jen se souhlasem Olina."
 }

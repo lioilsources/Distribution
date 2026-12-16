@@ -63,11 +63,22 @@ jobs:
 
       - name: Build release AAB
         working-directory: tyrian_mobile
-        run: flutter build appbundle --release
+        # DART_DEFINES (repo variable, "KEY=value KEY2=value") adds the app's own defines.
+        env:
+          DART_DEFINES: ${{ vars.DART_DEFINES }}
+        run: |
+          DEFINES=()
+          for kv in $DART_DEFINES; do DEFINES+=("--dart-define=$kv"); done
+          flutter build appbundle --release "${DEFINES[@]}"
 
       - name: Build release APK
         working-directory: tyrian_mobile
-        run: flutter build apk --release
+        env:
+          DART_DEFINES: ${{ vars.DART_DEFINES }}
+        run: |
+          DEFINES=()
+          for kv in $DART_DEFINES; do DEFINES+=("--dart-define=$kv"); done
+          flutter build apk --release "${DEFINES[@]}"
 
       - name: Verify APK signing certificate
         run: |
