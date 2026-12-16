@@ -55,6 +55,25 @@ ALL_STEPS = {"_s1": "3.99", "_s2": "2.99", "_s3": "1.99", "_s4": "0.99"}
 KNOWN_PRICES = {"0.99", "1.99", "4.99", "49.99", "3.99", "2.99"}
 
 # sha256 of Flutter's default 1024 iOS icon (flutter_template_images, examples).
+# Lowest Gradle wrapper the CI Flutter accepts (Flutter 3.50 asks for 9.3.1; Avatar CI, 2026-12-16).
+# Raise it together with the Flutter version in the golden workflows.
+MIN_GRADLE = (9, 3, 1)
+
+
+def gradle_findings(appdir: Path) -> list[tuple[str, str, str]]:
+    """Gradle wrapper below MIN_GRADLE fails only in CI; say so before the tag."""
+    m = re.search(r"gradle-(\d+(?:\.\d+)*)-(?:all|bin)\.zip",
+                  _read(appdir / "android/gradle/wrapper/gradle-wrapper.properties"))
+    if not m:
+        return []
+    have = tuple(int(x) for x in m.group(1).split("."))
+    have += (0,) * (3 - len(have))
+    want = ".".join(map(str, MIN_GRADLE))
+    if have < MIN_GRADLE:
+        return [("warn", "gradle wrapper", f"{m.group(1)} < {want}; CI build Androidu spadne (vzor Kiran/Avatar)")]
+    return [("ok", "gradle wrapper", m.group(1))]
+
+
 FLUTTER_DEFAULT_ICONS = {
     "7770183009e914112de7d8ef1d235a6a30c5834424858e0d2f8253f6b8d31926",
     "b5792ca06f48a431d4379aba2160bd5de92339fc64c6a0d3417aa359634cd905",
@@ -349,6 +368,7 @@ def doctor_checks(app: dict, path=None) -> list[tuple[str, str, str]]:
             out.append(("error", "play track", f"{tracks}; má být production"))
         else:
             out.append(("ok", "play track", ""))
+    out.extend(gradle_findings(appdir))
     out.extend(price_findings(appdir))
     if app.get("profile") == "kids" and _uses_telemetry(appdir):
         out.append(("error", "telemetrie", "dětská appka používá ol1n_telemetry"))
