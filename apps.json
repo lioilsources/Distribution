@@ -69,7 +69,7 @@
       "slug": "avatar",
       "name": "Avatar Studio",
       "folder": "AvatarStudio",
-      "repo": "Avatar",
+      "repo": "lioilsources/Avatar",
       "dir": "app",
       "stack": "flutter",
       "bundle_id": "com.ol1n.avatarStudio",
@@ -82,6 +82,9 @@
       "langs": [
         "en",
         "cs"
+      ],
+      "dart_defines": [
+        "AVATAR_API_URL"
       ]
     },
     {
