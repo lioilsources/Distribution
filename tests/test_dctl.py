@@ -299,8 +299,26 @@ class NewAppTest(EnvCase):
         e = json.loads(reg.read_text())["apps"][0]
         self.assertEqual(e["repo"], "lioilsources/Avatar")
         rows = {c: l for l, c, _ in distctl.doctor_checks(e, str(self.repo))}
-        self.assertEqual(rows["release-ios.yml"], "ok")
-        self.assertEqual(rows["release-android.yml"], "ok")
+        self.assertEqual(rows["release.yml"], "ok")
+
+    def test_new_dry_run_writes_nothing(self):
+        reg = Path(self.tmp.name) / "apps.json"
+        reg.write_text(json.dumps({"version": 1, "apps": []}))
+        before = reg.read_text()
+        core = types.SimpleNamespace(**dict(vars(distctl), REGISTRY=reg))
+        args = types.SimpleNamespace(slug="avatar", name="Avatar Studio", repo="Avatar", path=str(self.repo),
+                                     dir="app", profile="app", stack="flutter", bundle_id=None, iap=False,
+                                     dry_run=True, backend=["AVATAR_API_URL"])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(newapp.cmd_new(args, core), 0)
+        self.assertIn(".github/workflows/release.yml", buf.getvalue())
+        self.assertEqual(reg.read_text(), before)
+        self.assertFalse((self.repo / ".github").exists())
+        args.dry_run = False
+        with redirect_stdout(io.StringIO()):
+            newapp.cmd_new(args, core)
+        self.assertEqual(json.loads(reg.read_text())["apps"][0]["dart_defines"], ["AVATAR_API_URL"])
 
 
 class ReusableWorkflowTest(unittest.TestCase):

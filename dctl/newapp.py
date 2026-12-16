@@ -12,8 +12,8 @@ import shutil
 TEMPLATE_DIRNAME = "templates/app"
 
 
-def copy_template(src, dst, values: dict | None = None) -> list[str]:
-    """Copy missing files; text files get the placeholders replaced."""
+def copy_template(src, dst, values: dict | None = None, dry: bool = False) -> list[str]:
+    """Copy missing files; text files get the placeholders replaced. dry: only list them."""
     written = []
     for f in sorted(src.rglob("*")):
         if not f.is_file():
@@ -21,6 +21,9 @@ def copy_template(src, dst, values: dict | None = None) -> list[str]:
         rel = f.relative_to(src)
         target = dst / rel
         if target.exists():
+            continue
+        if dry:
+            written.append(str(rel))
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(f, target)
@@ -60,9 +63,14 @@ def cmd_new(args, core) -> int:
         raise core.Fail(f"{dst} neexistuje")
     values = {"__APP_DIR__": args.dir or ".", "__APP_NAME__": e["folder"],
               "__BUNDLE_ID__": e["bundle_id"], "__REPO__": e["repo"].split("/")[-1]}
-    written = copy_template(core.DIST_ROOT / TEMPLATE_DIRNAME, dst, values)
+    if getattr(args, "backend", None):
+        e["dart_defines"] = args.backend
+    written = copy_template(core.DIST_ROOT / TEMPLATE_DIRNAME, dst, values, dry=getattr(args, "dry_run", False))
     for rel in written:
         print(f"  šablona: {rel}")
+    if getattr(args, "dry_run", False):
+        print(f"  registr: {args.slug} ({e['bundle_id']}) — nanečisto, nic nezapsáno")
+        return 0
     if "store/forms.json" in written:
         f = dst / "store/forms.json"
         forms = json.loads(f.read_text(encoding="utf-8"))
@@ -90,4 +98,7 @@ def register(sub, core) -> dict:
     p.add_argument("--stack", default="flutter")
     p.add_argument("--bundle-id")
     p.add_argument("--iap", action="store_true", help="appka prodává balíčky (store/products.json)")
+    p.add_argument("--backend", nargs="+", metavar="KEY",
+                   help="klíče, které build potřebuje v repo variable DART_DEFINES (např. AVATAR_API_URL)")
+    p.add_argument("--dry-run", action="store_true", help="jen vypíše, co by zapsal")
     return {"new": lambda a: cmd_new(a, core)}

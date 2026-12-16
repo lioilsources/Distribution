@@ -13,7 +13,7 @@ jsou `null`, nic se nedomýšlí). Sessions pouštějí všechno kromě `bootstr
 ```
 bin/distctl registry list | show <appka> | check
 bin/distctl doctor <appka> [--path P] | --all  # jen čte; exit 1 při chybě
-bin/distctl new <appka> --name N --repo lioilsources/X --path <checkout> [--dir D] [--profile kids|game|app] [--iap]
+bin/distctl new <appka> --name N --repo lioilsources/X --path <checkout> [--dir D] [--profile kids|game|app] [--iap] [--backend KEY…] [--dry-run]
 bin/distctl provision <appka> [--apply]   # App ID, profil, TestFlight Alfa, Firebase (p2), keystore
 bin/distctl secrets sync <appka> [--apply] # bez --apply jen názvy secrets, co je k dispozici
 bin/distctl release <appka> --tag vX.Y.Z[-alpha.N] [--store] [--apply]
