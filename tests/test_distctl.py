@@ -167,6 +167,17 @@ class DoctorTest(unittest.TestCase):
         self.caller(bundle="com.ol1n.other")
         self.assertEqual(self.levels(app(bundle_id="com.ol1n.demo"))["release.yml android"], "error")
 
+    def test_gradle_wrapper_minimum(self):
+        w = self.repo / "android/gradle/wrapper"
+        w.mkdir(parents=True)
+        f = w / "gradle-wrapper.properties"
+        f.write_text("distributionUrl=https\\://services.gradle.org/distributions/gradle-9.1.0-all.zip\n")
+        self.assertEqual(self.levels(app())["gradle wrapper"], "warn")
+        f.write_text("distributionUrl=https\\://services.gradle.org/distributions/gradle-9.3.1-bin.zip\n")
+        self.assertEqual(self.levels(app())["gradle wrapper"], "ok")
+        f.write_text("distributionUrl=https\\://services.gradle.org/distributions/gradle-10.0-all.zip\n")
+        self.assertEqual(self.levels(app())["gradle wrapper"], "ok")
+
     def test_dart_defines_checked_by_key_name(self):
         from unittest import mock
         self.caller()
