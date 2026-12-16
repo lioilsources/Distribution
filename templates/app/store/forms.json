@@ -4,5 +4,6 @@
   "iap": false,
   "kids_age_band": null,
   "data_collected": null,
-  "_note": "distctl forms odvodí odpovědi z profilu podle shared/stores/formulare.md. data_collected: seznam typů dat, která appka sbírá nebo posílá ze zařízení (photos, face, user_content, email, location, audio, contacts, purchases, diagnostics); [] = nic. Dokud je null, forms o sběru dat nic netvrdí. Další odchylky jen se souhlasem Olina."
+  "min_age": null,
+  "_note": "distctl forms odvodí odpovědi z profilu podle shared/stores/formulare.md. data_collected: seznam typů dat, která appka sbírá nebo posílá ze zařízení (photos, face, user_content, email, location, audio, contacts, purchases, diagnostics); [] = nic. min_age: nejnižší věk uživatele (null = podle obsahu; face v data_collected = 18). Dokud je data_collected null, forms o sběru dat nic netvrdí. Další odchylky jen se souhlasem Olina."
 }
