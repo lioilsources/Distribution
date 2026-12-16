@@ -16,6 +16,10 @@ on:
         description: iOS bundle id / Android application id
         type: string
         required: true
+      dart_defines:
+        description: Extra --dart-define values, "KEY=value KEY2=value" (callers pass their repo variable DART_DEFINES)
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -74,11 +78,22 @@ jobs:
 
       - name: Build release AAB
         working-directory: ${{ inputs.app_dir }}
-        run: flutter build appbundle --release
+        # DART_DEFINES (repo variable, "KEY=value KEY2=value") adds the app's own defines.
+        env:
+          DART_DEFINES: ${{ inputs.dart_defines }}
+        run: |
+          DEFINES=()
+          for kv in $DART_DEFINES; do DEFINES+=("--dart-define=$kv"); done
+          flutter build appbundle --release "${DEFINES[@]}"
 
       - name: Build release APK
         working-directory: ${{ inputs.app_dir }}
-        run: flutter build apk --release
+        env:
+          DART_DEFINES: ${{ inputs.dart_defines }}
+        run: |
+          DEFINES=()
+          for kv in $DART_DEFINES; do DEFINES+=("--dart-define=$kv"); done
+          flutter build apk --release "${DEFINES[@]}"
 
       - name: Verify APK signing certificate
         run: |

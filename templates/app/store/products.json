@@ -1,9 +1,4 @@
 {
-  "products": [
-    {"id": "animals", "tier": "pack", "title": "Animals"},
-    {"id": "vehicles", "tier": "pack", "title": "Vehicles"},
-    {"id": "space", "tier": "pack", "title": "Space"},
-    {"id": "all", "tier": "all", "title": "Everything"}
-  ],
-  "_note": "Ceny se nepíšou: pack 0.99, bundle (víc než 2 balíčky) 1.99, all 4.99 se stupni _s1–_s4, pass 49.99. Pravidla: shared/stores.md v DevConventions."
+  "products": [],
+  "_note": "Vzor: {\"id\": \"animals\", \"tier\": \"pack\", \"title\": \"Animals\"}, {\"id\": \"all\", \"tier\": \"all\", \"title\": \"Everything\"}. Ceny se nepíšou: pack 0.99, bundle (víc než 2 balíčky) 1.99, all 4.99 se stupni _s1–_s4, pass 49.99. Pravidla: shared/stores.md v DevConventions."
 }

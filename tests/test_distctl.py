@@ -87,7 +87,7 @@ class DoctorTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         os.environ["DEV_ROOT"] = self.tmp.name
-        os.environ.pop("DISTCTL_ALLOW_SECRET_LIST", None)
+        os.environ["DISTCTL_ALLOW_SECRET_LIST"] = "0"  # no gh calls in tests
         self.repo = Path(self.tmp.name) / "Demo"
         (self.repo / ".github/workflows").mkdir(parents=True)
         (self.repo / "docs").mkdir()
@@ -132,8 +132,69 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(lv["telemetrie"], "error")
 
     def test_missing_checkout(self):
-        rows = distctl.doctor_checks(app(name="Nope", slug="nope"))
+        rows = distctl.doctor_checks(app(name="Nope", slug="nope", repo="lioilsources/Nope", folder="Nope"))
         self.assertEqual(rows[0][0], "error")
+        self.assertIn("--path", rows[0][2])
+
+    def test_path_overrides_dev_root(self):
+        other = Path(self.tmp.name) / "elsewhere" / "Checkout"
+        (other / "docs").mkdir(parents=True)
+        (other / "docs/privacy.html").write_text("x")
+        lv = {c: l for l, c, _ in distctl.doctor_checks(app(), str(other))}
+        self.assertEqual(lv["docs/privacy.html"], "ok")
+        self.assertEqual(self.levels(app())["docs/privacy.html"], "error")
+
+    def caller(self, app_dir=".", name="Demo", bundle="com.ol1n.demo"):
+        (self.repo / ".github/workflows/release.yml").write_text(
+            "jobs:\n  ios:\n    uses: lioilsources/Distribution/.github/workflows/release-ios.yml@v1\n"
+            f"    with:\n      app_dir: '{app_dir}'\n      app_name: {name}\n      bundle_id: {bundle}\n"
+            "  android:\n    uses: lioilsources/Distribution/.github/workflows/release-android.yml@v1\n"
+            f"    with:\n      app_dir: '{app_dir}'\n      app_name: {name}\n      bundle_id: {bundle}\n")
+
+    def test_caller_workflow_accepted(self):
+        self.caller()
+        lv = self.levels(app())
+        self.assertEqual(lv["release-ios.yml"], "ok")
+        self.assertEqual(lv["release-android.yml"], "ok")
+        self.assertEqual(lv["firebase skupina"], "ok")  # read from the reusable workflow
+
+    def test_caller_with_placeholders_is_error(self):
+        self.caller(name="AppName", bundle="com.ol1n.appname")
+        self.assertEqual(self.levels(app())["release-ios.yml"], "error")
+        self.caller(bundle="com.ol1n.other")
+        self.assertEqual(self.levels(app(bundle_id="com.ol1n.demo"))["release-android.yml"], "error")
+
+    def test_bundle_ids_against_registry(self):
+        (self.repo / "android/app").mkdir(parents=True)
+        (self.repo / "android/app/build.gradle.kts").write_text('    applicationId = "com.ol1n.demo_app"\n')
+        (self.repo / "ios/Runner.xcodeproj").mkdir(parents=True)
+        (self.repo / "ios/Runner.xcodeproj/project.pbxproj").write_text(
+            "PRODUCT_BUNDLE_IDENTIFIER = com.ol1n.demo;\nPRODUCT_BUNDLE_IDENTIFIER = com.ol1n.demo.RunnerTests;\n")
+        a = app(bundle_id="com.ol1n.demo")
+        lv = self.levels(a)
+        self.assertEqual(lv["android applicationId"], "error")
+        self.assertEqual(lv["ios bundle id"], "ok")
+        (self.repo / "android/app/build.gradle.kts").write_text('    applicationId = "com.ol1n.demo"\n')
+        self.assertEqual(self.levels(a)["android applicationId"], "ok")
+
+    def test_template_listing_and_privacy_warn(self):
+        (self.repo / "store/listing").mkdir(parents=True)
+        tpl = (ROOT / "templates/app/store/listing/en.json").read_text()
+        (self.repo / "store/listing/en.json").write_text(tpl)
+        (self.repo / "docs/privacy.html").write_text((ROOT / "templates/app/docs/privacy.html").read_text())
+        lv = self.levels(app())
+        self.assertEqual(lv["listing en.json"], "warn")
+        self.assertEqual(lv["docs/privacy.html"], "warn")
+
+    def test_cli_exit_code_on_error(self):
+        reg = Path(self.tmp.name) / "apps.json"
+        reg.write_text(json.dumps({"version": 1, "apps": [app()]}))
+        old, distctl.REGISTRY = distctl.REGISTRY, reg
+        try:
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(distctl.main(["doctor", "demo"]), 1)
+        finally:
+            distctl.REGISTRY = old
 
 
 class SecretsAndChecklistTest(unittest.TestCase):
@@ -143,6 +204,33 @@ class SecretsAndChecklistTest(unittest.TestCase):
         self.assertIn("ANDROID_KEYSTORE_BASE64", names)
         self.assertIn("IOS_PROVISION_PROFILE_BASE64", names)
         self.assertEqual(len(names), len(set(names)))
+        src = dict((n, s) for n, s, _ in rows)
+        self.assertIn("google-services.json", src["FIREBASE_ANDROID_APP_ID"])
+
+    def test_missing_sources_get_hints_and_apply_refused(self):
+        rows = [("IOS_PROVISION_PROFILE_BASE64", "file:Apple/<folder>/*.mobileprovision", False),
+                ("FIREBASE_SERVICE_ACCOUNT_KEY", "file:Android/Firebase", False),
+                ("IOS_TEAM_ID", "vault", None)]
+        hints = distctl.missing_hints(rows)
+        self.assertEqual(len(hints), 2)
+        self.assertTrue(any("provision" in h for h in hints))
+        with tempfile.TemporaryDirectory() as d:
+            reg = Path(d) / "apps.json"
+            reg.write_text(json.dumps({"version": 1, "apps": [app(repo="lioilsources/Demo", folder="NoSuchFolderX")]}))
+            old, distctl.REGISTRY = distctl.REGISTRY, reg
+            buf = io.StringIO()
+            try:
+                with redirect_stdout(buf):
+                    self.assertEqual(distctl.main(["secrets", "sync", "demo"]), 1)
+                    self.assertEqual(distctl.main(["secrets", "sync", "demo", "--apply"]), 2)
+            finally:
+                distctl.REGISTRY = old
+            self.assertIn("bootstrap-machine", buf.getvalue())
+            self.assertIn("MISSING IOS_PROVISION_PROFILE_BASE64", buf.getvalue())
+
+    def test_repo_needs_owner(self):
+        errs = distctl.check_registry([app(repo="Avatar")])
+        self.assertTrue(any("vlastník/název" in e for e in errs))
 
     def test_checklist_has_no_ids_and_names_account(self):
         text = distctl.checklist(app(bundle_id="com.ol1n.demo", repo="lioilsources/Demo", profile="kids"))
@@ -150,6 +238,7 @@ class SecretsAndChecklistTest(unittest.TestCase):
         self.assertIn("com.ol1n.demo", text)
         self.assertIn("Families", text)
         self.assertIn("production", text)
+        self.assertNotIn("Data Not Collected", text)
 
     def test_cli_registry_check(self):
         buf = io.StringIO()
