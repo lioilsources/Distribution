@@ -66,6 +66,28 @@
       "langs": null
     },
     {
+      "slug": "avatar",
+      "name": "Avatar Studio",
+      "folder": "AvatarStudio",
+      "repo": "lioilsources/Avatar",
+      "dir": "app",
+      "stack": "flutter",
+      "bundle_id": "com.ol1n.avatarStudio",
+      "play_package": "com.ol1n.avatarStudio",
+      "firebase_project": "p2",
+      "profile": "app",
+      "tier": null,
+      "iap": false,
+      "telemetry": null,
+      "langs": [
+        "en",
+        "cs"
+      ],
+      "dart_defines": [
+        "AVATAR_API_URL"
+      ]
+    },
+    {
       "slug": "beenhere",
       "name": "BeenHere",
       "folder": "BeenHere",
