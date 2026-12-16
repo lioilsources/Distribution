@@ -47,7 +47,7 @@ class EnvCase(unittest.TestCase):
         self.env = {k: os.environ.get(k) for k in ("DEV_ROOT", "DISTCTL_OWNER_SAID", "DISTCTL_ALLOW_SECRET_LIST")}
         os.environ["DEV_ROOT"] = self.tmp.name
         os.environ.pop("DISTCTL_OWNER_SAID", None)
-        os.environ.pop("DISTCTL_ALLOW_SECRET_LIST", None)
+        os.environ["DISTCTL_ALLOW_SECRET_LIST"] = "0"  # no gh calls in tests
         self.repo = Path(self.tmp.name) / "Demo"
         self.repo.mkdir()
 
@@ -61,8 +61,38 @@ class EnvCase(unittest.TestCase):
 
 
 class ReleaseTest(EnvCase):
+    def setUp(self):
+        super().setUp()
+        self._plan = CORE.secrets_plan
+        CORE.secrets_plan = distctl.secrets_plan = lambda a: [("IOS_TEAM_ID", "vault", None)]  # sources present
+
+    def tearDown(self):
+        CORE.secrets_plan = distctl.secrets_plan = self._plan
+        super().tearDown()
+
     def errors(self, tag, store=False):
         return [m for lvl, m in release.preflight(app(), tag, store, CORE) if lvl == "error"]
+
+    def test_missing_secret_sources_stop_dry_run(self):
+        good_repo(self.repo)
+        CORE.secrets_plan = lambda a: [("ANDROID_KEYSTORE_BASE64",
+                                         "file:Android/<folder>/upload-keystore.jks", False)]
+        errs = self.errors("v1.2.3-alpha.1")
+        self.assertTrue(any("ANDROID_KEYSTORE_BASE64" in e and "keystore" in e for e in errs), errs)
+
+    def test_watch_command_has_owner(self):
+        good_repo(self.repo)
+        reg = Path(self.tmp.name) / "apps.json"
+        reg.write_text(json.dumps({"version": 1, "apps": [app()]}))
+        buf = io.StringIO()
+        old, distctl.REGISTRY = distctl.REGISTRY, reg
+        try:
+            with redirect_stdout(buf):
+                release.cmd_release(types.SimpleNamespace(slug="demo", tag="v1.2.3-alpha.1", store=False,
+                                                          apply=False, path=None), CORE)
+        finally:
+            distctl.REGISTRY = old
+        self.assertIn("gh run watch --repo lioilsources/Demo", buf.getvalue())
 
     def test_alpha_tag_needs_no_owner_word(self):
         good_repo(self.repo)
@@ -153,15 +183,16 @@ class StoreTest(EnvCase):
         self.assertEqual(set(listings), {"en", "cs"})
         self.assertEqual(store.validate(listings), [])
 
-    def test_template_products_follow_tiers(self):
+    def test_template_products_empty(self):
         products = json.loads((ROOT / "templates/app/store/products.json").read_text())
-        plan = distctl.iap_plan(app(), products)
-        self.assertIn("4.99", {p["price_usd"] for p in plan})
+        self.assertEqual(products["products"], [])
+        self.assertEqual(distctl.iap_plan(app(), products), [])
 
 
 class FormsTest(unittest.TestCase):
-    def table(self, **kw):
-        return dict(forms.answers(app(**kw)))
+    def table(self, collected=(), **kw):
+        f = {"data_collected": None if collected is None else list(collected)}
+        return dict(forms.answers(app(**kw), f))
 
     def test_kids_never_measure(self):
         t = self.table(profile="kids", telemetry=True)
@@ -171,6 +202,20 @@ class FormsTest(unittest.TestCase):
     def test_telemetry_changes_label(self):
         self.assertIn("Usage Data", self.table(telemetry=True)["App Privacy / Data safety"])
         self.assertEqual(self.table(telemetry=False)["App Privacy / Data safety"], forms.NO_DATA)
+
+    def test_without_data_collected_nothing_is_claimed(self):
+        t = self.table(collected=None)
+        self.assertEqual(t["App Privacy / Data safety"], forms.FILL_IN)
+        self.assertNotIn("Data Not Collected", " ".join(t.values()))
+        self.assertIn("doplň", t["Věkové hodnocení / IARC"])
+
+    def test_photos_and_face_are_declared(self):
+        t = self.table(collected=["photos", "face", "user_content"])
+        privacy = t["App Privacy / Data safety"]
+        self.assertNotIn("Data Not Collected", privacy)
+        self.assertIn("Photos", privacy)
+        self.assertIn("Biometric", privacy)
+        self.assertIn("uživatelský obsah ano", t["Věkové hodnocení / IARC"])
 
     def test_contact_and_privacy_url(self):
         t = self.table()
@@ -209,7 +254,8 @@ class NewAppTest(EnvCase):
         (self.repo / "store/products.json").write_text("{}")
         core = types.SimpleNamespace(**dict(vars(distctl), REGISTRY=reg))
         args = types.SimpleNamespace(slug="moje-appka", name="Moje Appka", repo="lioilsources/MojeAppka",
-                                     path=str(self.repo), dir=None, profile="kids", stack="flutter", bundle_id=None)
+                                     path=str(self.repo), dir=None, profile="kids", stack="flutter", bundle_id=None,
+                                     iap=False)
         with redirect_stdout(io.StringIO()):
             self.assertEqual(newapp.cmd_new(args, core), 0)
         data = json.loads(reg.read_text())
@@ -222,6 +268,57 @@ class NewAppTest(EnvCase):
         self.assertEqual((self.repo / "store/products.json").read_text(), "{}")  # never overwritten
         with self.assertRaises(distctl.Fail):
             newapp.cmd_new(args, core)
+
+    def test_new_fills_placeholders_docs_and_forms(self):
+        reg = Path(self.tmp.name) / "apps.json"
+        reg.write_text(json.dumps({"version": 1, "apps": []}))
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs/support.html").write_text("mine")
+        core = types.SimpleNamespace(**dict(vars(distctl), REGISTRY=reg))
+        args = types.SimpleNamespace(slug="avatar", name="Avatar Studio", repo="Avatar", path=str(self.repo),
+                                     dir="app", profile="app", stack="flutter",
+                                     bundle_id="com.ol1n.avatarStudio", iap=False)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(newapp.cmd_new(args, core), 0)
+        wf = (self.repo / ".github/workflows/release.yml").read_text()
+        self.assertIn("app_dir: 'app'", wf)
+        self.assertIn("app_name: AvatarStudio", wf)
+        self.assertIn("bundle_id: com.ol1n.avatarStudio", wf)
+        self.assertIn("vars.DART_DEFINES", wf)
+        for marker in distctl.TEMPLATE_MARKERS:
+            self.assertNotIn(marker, wf)
+        privacy = (self.repo / "docs/privacy.html").read_text()
+        self.assertIn("lioilsources.github.io/Avatar/privacy.html", privacy)
+        self.assertIn("business@olin.now", privacy)
+        self.assertTrue((self.repo / "docs/index.html").is_file())
+        self.assertEqual((self.repo / "docs/support.html").read_text(), "mine")
+        f = json.loads((self.repo / "store/forms.json").read_text())
+        self.assertIs(f["iap"], False)
+        self.assertIsNone(f["data_collected"])
+        self.assertEqual(json.loads((self.repo / "store/products.json").read_text())["products"], [])
+        e = json.loads(reg.read_text())["apps"][0]
+        self.assertEqual(e["repo"], "lioilsources/Avatar")
+        rows = {c: l for l, c, _ in distctl.doctor_checks(e, str(self.repo))}
+        self.assertEqual(rows["release.yml"], "ok")
+
+    def test_new_dry_run_writes_nothing(self):
+        reg = Path(self.tmp.name) / "apps.json"
+        reg.write_text(json.dumps({"version": 1, "apps": []}))
+        before = reg.read_text()
+        core = types.SimpleNamespace(**dict(vars(distctl), REGISTRY=reg))
+        args = types.SimpleNamespace(slug="avatar", name="Avatar Studio", repo="Avatar", path=str(self.repo),
+                                     dir="app", profile="app", stack="flutter", bundle_id=None, iap=False,
+                                     dry_run=True, backend=["AVATAR_API_URL"])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(newapp.cmd_new(args, core), 0)
+        self.assertIn(".github/workflows/release.yml", buf.getvalue())
+        self.assertEqual(reg.read_text(), before)
+        self.assertFalse((self.repo / ".github").exists())
+        args.dry_run = False
+        with redirect_stdout(io.StringIO()):
+            newapp.cmd_new(args, core)
+        self.assertEqual(json.loads(reg.read_text())["apps"][0]["dart_defines"], ["AVATAR_API_URL"])
 
 
 class ReusableWorkflowTest(unittest.TestCase):
@@ -242,6 +339,17 @@ class ReusableWorkflowTest(unittest.TestCase):
         text = (ROOT / "templates/app/.github/workflows/release.yml").read_text()
         self.assertEqual(text.count(".yml@v1"), 2)
         self.assertEqual(text.count("secrets: inherit"), 2)
+        self.assertEqual(text.count("dart_defines: ${{ vars.DART_DEFINES }}"), 2)
+
+    def test_reusable_takes_dart_defines(self):
+        for name in ("release-ios.yml", "release-android.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text()
+            self.assertIn("dart_defines:", text)
+            self.assertIn("DART_DEFINES: ${{ inputs.dart_defines }}", text)
+            self.assertNotIn("vars.DART_DEFINES", text)
+
+    def test_ci_skips_missing_tests(self):
+        self.assertIn("if [ -d test ]", (ROOT / "workflows/ci.yml").read_text())
 
 
 if __name__ == "__main__":

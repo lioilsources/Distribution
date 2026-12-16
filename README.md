@@ -12,14 +12,14 @@ jsou `null`, nic se nedomýšlí). Sessions pouštějí všechno kromě `bootstr
 
 ```
 bin/distctl registry list | show <appka> | check
-bin/distctl doctor <appka> | --all        # jen čte: workflowy, privacy/support, ikona, alfa, track, ceny
-bin/distctl new <appka> --name N --repo lioilsources/X --path <checkout> [--profile kids|game|app]
+bin/distctl doctor <appka> [--path P] | --all  # jen čte; exit 1 při chybě
+bin/distctl new <appka> --name N --repo lioilsources/X --path <checkout> [--dir D] [--profile kids|game|app] [--iap] [--backend KEY…] [--dry-run]
 bin/distctl provision <appka> [--apply]   # App ID, profil, TestFlight Alfa, Firebase (p2), keystore
 bin/distctl secrets sync <appka> [--apply] # bez --apply jen názvy secrets, co je k dispozici
 bin/distctl release <appka> --tag vX.Y.Z[-alpha.N] [--store] [--apply]
 bin/distctl store pull|push <appka> [--apply]  # texty ze store/listing/<jazyk>.json
 bin/distctl iap plan|sync <appka> [--apply]    # store/products.json → produkty a ceny z úrovní
-bin/distctl forms <appka>                 # odpovědi do formulářů podle profilu (formulare.md)
+bin/distctl forms <appka> [--path P]      # odpovědi podle profilu a store/forms.json data_collected
 bin/distctl checklist <appka>             # ruční kroky v obchodech s hodnotami z registru
 ```
 
@@ -29,9 +29,23 @@ registru a doctoru jsou v `dctl/`.
 - Ceny se v `store/products.json` nepíšou: `pack` 0,99, `bundle` 1,99 (víc než 2 balíčky),
   `all` 4,99 se stupni `_s1`–`_s4`, `pass` 49,99. Explicitní cena je chyba.
 - `secrets sync --apply` volá `scripts/setup-gh-secrets.sh`; hodnoty nikdy nevypisuje.
-- `doctor` čte repa appek pod `DEV_ROOT` (výchozí: nadřazená složka Distribution). Názvy
-  secrets kontroluje jen s `DISTCTL_ALLOW_SECRET_LIST=1`.
-- `release`: tag `-alpha.N`/`-beta.N` pustí session sama (testeři). Čistý `vX.Y.Z` a `--store`
+- `doctor` čte repo appky z `--path`, jinak pod `DEV_ROOT` (výchozí: nadřazená složka Distribution).
+  Kontroluje workflowy (volající `release.yml` na golden `@v1`, nebo kopie `release-{ios,android}.yml`),
+  zástupné hodnoty ze šablony, Android `applicationId` a iOS bundle id proti registru, privacy/support,
+  zástupné texty v `store/listing`, ikonu, alfa, track a ceny. Názvy secrets (`gh secret list`, jen
+  názvy) kontroluje vždy; vypnutí `DISTCTL_ALLOW_SECRET_LIST=0`.
+- `new` doplní hodnoty do šablony, vytvoří `docs/{index,privacy,support}.html` (nepřepisuje) a
+  `store/forms.json` s `iap` z registru. `store/products.json` je prázdný; balíčky se píšou až s `--iap`.
+- `forms`: `store/forms.json` → `data_collected` je seznam typů dat, která appka posílá ze zařízení
+  (`photos`, `face`, `user_content`, `email`, `location`, `audio`, …), `[]` = nic. Dokud je `null`,
+  `forms` o sběru dat nic netvrdí a končí kódem 1.
+- `secrets sync` hlásí chybějící lokální zdroje a čím se doplní; `--apply` s chybějícím zdrojem odmítne.
+  Nic se nekopíruje z jiného stroje.
+- Build-time hodnoty (`--dart-define`) dává appka do repo proměnné `DART_DEFINES`
+  (`KEY=hodnota KEY2=hodnota`); volající `release.yml` ji předá golden workflowům.
+- `release`: suchý běh dělá tutéž kontrolu jako `--apply` (doctor, secrets v GitHubu nebo aspoň
+  lokální zdroje, pubspec); s chybou končí 1 a `--apply` odmítne. Záznam appky v ASC a Firebase appku
+  zatím neověřuje (TODO: suchý běh `provision` čte API). Tag `-alpha.N`/`-beta.N` pustí session sama (testeři). Čistý `vX.Y.Z` a `--store`
   chtějí Olinovo „vydej do obchodu“ v chatu, předané jako `DISTCTL_OWNER_SAID="vydej do obchodu"`.
 - `--apply` u `provision`, `store`, `iap sync` čte klíče z disku (ASC přes `DISTCTL_ASC_KEY_ID`,
   `DISTCTL_ASC_ISSUER`; Play přes `DISTCTL_PLAY_SA`; Firebase projekt přes

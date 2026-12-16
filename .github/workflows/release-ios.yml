@@ -16,6 +16,10 @@ on:
         description: iOS bundle id / Android application id
         type: string
         required: true
+      dart_defines:
+        description: Extra --dart-define values, "KEY=value KEY2=value" (callers pass their repo variable DART_DEFINES)
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -183,7 +187,13 @@ jobs:
       - name: Build Flutter iOS (no codesign)
         working-directory: ${{ inputs.app_dir }}
         # Telemetry is opt-in per app: without the secrets the defines are empty.
-        run: flutter build ios --release --no-codesign --dart-define=TELEMETRY_KEY=${{ secrets.TELEMETRY_KEY }} --dart-define=TELEMETRY_HOST=${{ secrets.TELEMETRY_HOST }}
+        # DART_DEFINES (repo variable, "KEY=value KEY2=value") adds the app's own defines.
+        env:
+          DART_DEFINES: ${{ inputs.dart_defines }}
+        run: |
+          DEFINES=()
+          for kv in $DART_DEFINES; do DEFINES+=("--dart-define=$kv"); done
+          flutter build ios --release --no-codesign --dart-define=TELEMETRY_KEY=${{ secrets.TELEMETRY_KEY }} --dart-define=TELEMETRY_HOST=${{ secrets.TELEMETRY_HOST }} "${DEFINES[@]}"
 
       - name: Archive with manual signing
         env:

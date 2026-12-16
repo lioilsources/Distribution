@@ -39,3 +39,7 @@ CLAUDE.local.md
 .venv/
 __pycache__/
 *.pyc
+
+# Local signing material (whole dirs; only the patterns above were ignored before)
+/Android/
+/Apple/
