@@ -56,8 +56,8 @@ Pravidla:
   zakládá Olin, API to neumí.
 - Práva ve **firemním** účtu (na úrovni účtu, platí i pro nové appky, od 2026-12-14): čtení appek
   a kvality, finanční údaje, odpovědi na recenze, správa přítomnosti v Obchodě (záznamy,
-  ceny, produkty), vydávání v testovacích kanálech, správa testovacích kanálů. **Bez produkce**:
-  vydání do produkce dělá Olin. Nová práva se v API projeví až po čase (hodiny).
+  ceny, produkty), vydávání v testovacích kanálech, správa testovacích kanálů a od 2026-12-16 i
+  **vydávání v produkci**. Nová práva se v API projeví až po čase (hodiny).
 - Play účet nemá právo na Firebase App Distribution (HTTP 403). Do `FIREBASE_SERVICE_ACCOUNT_KEY`
   patří jen `firebase-adminsdk-…`; `setup-gh-secrets.sh` na záměnu upozorní.
 - In-app produkty v Play jdou založit až po nastavení platebního profilu (merchant) v Play Console.
