@@ -42,7 +42,7 @@ FIELDS = {
     "tier": (str, type(None)), "iap": (bool, type(None)),
     "telemetry": (bool, type(None)), "langs": (list, type(None)),
 }
-OPTIONAL = {"legacy": bool, "note": str}
+OPTIONAL = {"legacy": bool, "note": str, "dart_defines": list}
 STACKS = {"flutter", "unity", "godot", "capacitor", "web"}
 PROFILES = {"kids", "game", "app"}
 FIREBASE_ALIASES = {"p1", "p2"}
@@ -158,6 +158,9 @@ def check_registry(apps: list[dict]) -> list[str]:
         repo = a.get("repo")
         if isinstance(repo, str) and not re.match(r"^[\w.-]+/[\w.-]+$", repo):
             errs.append(f"{where}: repo má tvar vlastník/název (lioilsources/{repo})")
+        dd = a.get("dart_defines")
+        if isinstance(dd, list) and not all(isinstance(k, str) and re.match(r"^[A-Z][A-Z0-9_]*$", k) for k in dd):
+            errs.append(f"{where}: dart_defines jsou jména klíčů VELKÝMI (hodnoty patří do repo variable DART_DEFINES)")
         if a.get("tier") is not None and a["tier"] not in ("free", "paid", "iap"):
             errs.append(f"{where}: tier musí být free, paid nebo iap")
     return errs
@@ -221,6 +224,9 @@ def _sha256(p: Path) -> str:
     return h.hexdigest()
 
 
+CALLER_FILES: dict[str, str] = {}
+
+
 def release_workflows(wf: Path) -> tuple[str, dict[str, str]]:
     """('caller', {platform: text}) when a workflow calls the reusable ones in Distribution
     (distctl new, templates/app), ('golden', …) for release-{ios,android}.yml copies."""
@@ -230,6 +236,7 @@ def release_workflows(wf: Path) -> tuple[str, dict[str, str]]:
         for plat in ("ios", "android"):
             if REUSABLE.format(plat) in text:
                 found[plat] = text
+                CALLER_FILES[plat] = f.name
     if found:
         return "caller", found
     return "golden", {plat: _read(wf / f"release-{plat}.yml") for plat in ("ios", "android")
@@ -281,9 +288,10 @@ def doctor_checks(app: dict, path=None) -> list[tuple[str, str, str]]:
         return [("error", "checkout", f"repo appky nenalezeno ({where}); zadej --path")]
     appdir = root / (app.get("dir") or ".")
     wf = root / ".github" / "workflows"
+    CALLER_FILES.clear()
     mode, wfs = release_workflows(wf)
     for plat in ("ios", "android"):
-        name = f"release-{plat}.yml"
+        name = f"{CALLER_FILES[plat]} {plat}" if plat in CALLER_FILES else f"release-{plat}.yml"
         if plat not in wfs:
             out.append(("error", name, "chybí workflow; distctl new (volá golden @v1) nebo align-project.sh"))
             continue
@@ -294,7 +302,14 @@ def doctor_checks(app: dict, path=None) -> list[tuple[str, str, str]]:
             out.append(("error", name, f"bundle_id {app['bundle_id']} ve workflowu chybí"))
         else:
             out.append(("ok", name, mode))
+    # One caller file for both platforms reads as one row.
+    names = {CALLER_FILES.get(p) for p in ("ios", "android")}
+    wf_rows = out[-2:]
+    if mode == "caller" and len(names) == 1 and None not in names and all(r[0] == "ok" for r in wf_rows):
+        out[-2:] = [("ok", names.pop(), "caller ios+android @v1")]
     out.extend(bundle_findings(app, appdir))
+    if app.get("dart_defines"):
+        out.append(dart_defines_check(repo_full(app), app["dart_defines"]))
     out.extend(listing_findings(root))
     for name in ("privacy.html", "support.html"):
         page = root / "docs" / name
@@ -373,6 +388,24 @@ def price_findings(appdir: Path) -> list[tuple[str, str, str]]:
 
 def _uses_telemetry(appdir: Path) -> bool:
     return "ol1n_telemetry" in _read(appdir / "pubspec.yaml")
+
+
+def dart_defines_check(repo: str | None, keys: list[str]) -> tuple[str, str, str]:
+    """Apps with a backend need repo variable DART_DEFINES with every key from the registry.
+    Variables are not secrets; only the key names are compared and printed."""
+    if not repo:
+        return ("skip", "DART_DEFINES", "repo neznámé")
+    try:
+        r = subprocess.run(["gh", "variable", "get", "DART_DEFINES", "--repo", repo],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return ("skip", "DART_DEFINES", str(e))
+    have = set(re.findall(r"(?:^|\s)([A-Z][A-Z0-9_]*)=", r.stdout)) if r.returncode == 0 else set()
+    missing = [k for k in keys if k not in have]
+    if missing:
+        return ("error", "DART_DEFINES", "repo variable chybí klíč " + ", ".join(missing)
+                + " (gh variable set DART_DEFINES; adresa emulátoru do buildu nepatří)")
+    return ("ok", "DART_DEFINES", "")
 
 
 def secret_names_check(repo: str) -> tuple[str, str, str]:

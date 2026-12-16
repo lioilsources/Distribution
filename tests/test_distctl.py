@@ -5,6 +5,7 @@ import io
 import json
 import os
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -153,16 +154,30 @@ class DoctorTest(unittest.TestCase):
 
     def test_caller_workflow_accepted(self):
         self.caller()
-        lv = self.levels(app())
-        self.assertEqual(lv["release-ios.yml"], "ok")
-        self.assertEqual(lv["release-android.yml"], "ok")
+        rows = distctl.doctor_checks(app())
+        lv = {c: lvl for lvl, c, _ in rows}
+        self.assertEqual(lv["release.yml"], "ok")  # one row for both platforms
+        self.assertIn(("ok", "release.yml", "caller ios+android @v1"), rows)
+        self.assertNotIn("release-ios.yml", lv)
         self.assertEqual(lv["firebase skupina"], "ok")  # read from the reusable workflow
 
     def test_caller_with_placeholders_is_error(self):
         self.caller(name="AppName", bundle="com.ol1n.appname")
-        self.assertEqual(self.levels(app())["release-ios.yml"], "error")
+        self.assertEqual(self.levels(app())["release.yml ios"], "error")
         self.caller(bundle="com.ol1n.other")
-        self.assertEqual(self.levels(app(bundle_id="com.ol1n.demo"))["release-android.yml"], "error")
+        self.assertEqual(self.levels(app(bundle_id="com.ol1n.demo"))["release.yml android"], "error")
+
+    def test_dart_defines_checked_by_key_name(self):
+        from unittest import mock
+        self.caller()
+        out = types.SimpleNamespace(returncode=0, stdout="AVATAR_API_URL=https://x OTHER=1\n")
+        with mock.patch.object(distctl.subprocess, "run", return_value=out):
+            self.assertEqual(self.levels(app(repo="lioilsources/Demo", dart_defines=["AVATAR_API_URL"]))["DART_DEFINES"], "ok")
+            lv = distctl.doctor_checks(app(repo="lioilsources/Demo", dart_defines=["MISSING_URL"]))
+        row = next(r for r in lv if r[1] == "DART_DEFINES")
+        self.assertEqual(row[0], "error")
+        self.assertNotIn("https://x", row[2])  # values are never printed
+        self.assertNotIn("DART_DEFINES", self.levels(app()))
 
     def test_bundle_ids_against_registry(self):
         (self.repo / "android/app").mkdir(parents=True)
