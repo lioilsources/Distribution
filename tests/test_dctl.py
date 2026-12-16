@@ -217,6 +217,14 @@ class FormsTest(unittest.TestCase):
         self.assertIn("Biometric", privacy)
         self.assertIn("uživatelský obsah ano", t["Věkové hodnocení / IARC"])
 
+    def test_face_means_adults_only(self):
+        t = self.table(collected=["photos", "face"])
+        self.assertIn("jen 18+", t["Cílová skupina (Play)"])
+        self.assertIn("ASC věk 18+", t["Věkové hodnocení / IARC"])
+        self.assertIn("13+ / 18+", self.table(collected=["photos"])["Cílová skupina (Play)"])
+        t = dict(forms.answers(app(), {"data_collected": [], "min_age": 16}))
+        self.assertIn("jen 16+", t["Cílová skupina (Play)"])
+
     def test_contact_and_privacy_url(self):
         t = self.table()
         self.assertEqual(t["Kontakt"], "business@olin.now")

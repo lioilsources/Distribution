@@ -65,6 +65,15 @@ def privacy_answer(collected, telemetry: bool) -> str:
     return "; ".join(labels) + f" (účel App Functionality, {linked}, nesledování, šifrováno při přenosu)"
 
 
+def min_age(forms: dict) -> int | None:
+    """forms.min_age wins; face data (photos of faces, biometrics) means 18+ (owner, 2026-12-16)."""
+    if isinstance(forms.get("min_age"), int):
+        return forms["min_age"]
+    if "face" in (forms.get("data_collected") or []):
+        return 18
+    return None
+
+
 def answers(app: dict, forms: dict | None = None) -> list[tuple[str, str]]:
     forms = forms or {}
     profile = app.get("profile") or "app"
@@ -73,6 +82,9 @@ def answers(app: dict, forms: dict | None = None) -> list[tuple[str, str]]:
     repo = (app.get("repo") or "lioilsources/<Repo>").split("/")[-1]
     collected = forms.get("data_collected")
     ugc = collected is not None and bool(set(collected) & UGC_TYPES)
+    age = None if kids else min_age(forms)
+    audience = ("podle appky, ≤12 → program Families" if kids else
+                f"jen {age}+ (všechny mladší skupiny vypnout)" if age else "13+ / 18+ podle obsahu")
     content = ("uživatelský obsah ano (nahrává fotky/obsah)" if ugc else
                "uživatelský obsah ne" if collected is not None else "uživatelský obsah: doplň data_collected")
     return [
@@ -80,10 +92,11 @@ def answers(app: dict, forms: dict | None = None) -> list[tuple[str, str]]:
         ("Reklamy", "ne"),
         ("Sledování (ATT)", "ne"),
         ("Šifrování (ITSAppUsesNonExemptEncryption)", "ne" + (" (jen HTTPS)" if telemetry else "")),
-        ("Cílová skupina (Play)", "podle appky, ≤12 → program Families" if kids else "13+ / 18+ podle obsahu"),
+        ("Cílová skupina (Play)", audience),
         ("Kids kategorie (ASC)", "ano, věkové pásmo podle appky" if kids else "ne"),
         ("Věkové hodnocení / IARC", f"násilí žádné, {content}, chat ne"
-         + (", nákupy ano" if app.get("iap") else ", nákupy ne")),
+         + (", nákupy ano" if app.get("iap") else ", nákupy ne")
+         + (f"; ASC věk {age}+ (Age Rating → override na nejvyšší pásmo)" if age else "")),
         ("Přístup pro review", "bez přihlášení"),
         ("Práva k obsahu", "vlastní nebo generovaný obsah, žádná cizí díla"),
         ("Kontakt", "business@olin.now"),
