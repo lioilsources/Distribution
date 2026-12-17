@@ -233,6 +233,12 @@ class SecretsAndChecklistTest(unittest.TestCase):
         src = dict((n, s) for n, s, _ in rows)
         self.assertIn("google-services.json", src["FIREBASE_ANDROID_APP_ID"])
 
+    def test_firebase_app_id_from_argument(self):
+        rows = distctl.secrets_plan(app(repo="lioilsources/Demo", folder="NoSuchFolderX",
+                                        firebase_app_id="1:123:android:abc123"))
+        row = [r for r in rows if r[0] == "FIREBASE_ANDROID_APP_ID"][0]
+        self.assertEqual(row[1:], ("arg:--firebase-app-id", True))
+
     def test_missing_sources_get_hints_and_apply_refused(self):
         rows = [("IOS_PROVISION_PROFILE_BASE64", "file:Apple/<folder>/*.mobileprovision", False),
                 ("FIREBASE_SERVICE_ACCOUNT_KEY", "file:Android/_GoogleConsole/Firebase", False),
