@@ -54,13 +54,18 @@ Pravidla:
   vydává) a v osobním je administrátor. Hláška API „Package not found“ proto znamená, že
   appka v Play Console **ještě není založená**, ne že chybí právo. Appku (Vytvořit aplikaci)
   zakládá Olin, API to neumí.
-- Práva ve **firemním** účtu (na úrovni účtu, platí i pro nové appky, od 2026-12-14): čtení appek
-  a kvality, finanční údaje, odpovědi na recenze, správa přítomnosti v Obchodě (záznamy,
-  ceny, produkty), vydávání v testovacích kanálech, správa testovacích kanálů a od 2026-12-16 i
-  **vydávání v produkci**. Nová práva se v API projeví až po čase (hodiny).
+- Práva ve **firemním** účtu jsou **po appkách**, ne na úrovni účtu (stav 2026-12-17: všechna
+  oprávnění účtu jsou vypnutá). Nová appka proto práva nedědí: v Uživatelé a oprávnění →
+  Play účet → Oprávnění aplikací → Přidat aplikaci je potřeba přidat i ji. Vzor je Běhánek
+  (12 práv): čtení appky a kvality, úpravy konceptů, finanční údaje, objednávky, vydávání
+  v produkci i testech, testovací kanály, přítomnost v Obchodě (záznamy, ceny, produkty),
+  recenze, deklarace zásad a přímé odkazy. Bez toho API vrací 403 „The caller does not have
+  permission“ (třeba `convertRegionPrices` nebo commit editu), i když čtení projde.
+  Nová práva se v API projeví do pár minut.
 - Play účet nemá právo na Firebase App Distribution (HTTP 403). Do `FIREBASE_SERVICE_ACCOUNT_KEY`
   patří jen `firebase-adminsdk-…`; `setup-gh-secrets.sh` na záměnu upozorní.
-- In-app produkty v Play jdou založit až po nastavení platebního profilu (merchant) v Play Console.
+- In-app produkty v Play jdou založit až po nastavení platebního profilu (merchant) v Play Console
+  a s právy k appce (výše).
 
 ## Kdy co
 
