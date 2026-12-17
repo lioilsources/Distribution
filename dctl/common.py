@@ -54,12 +54,29 @@ def load_script(name: str):
     return mod
 
 
+# Per-machine identifiers (gitignored under /Apple/): KEY=value lines, no secrets.
+MACHINE_ENV = DIST_ROOT / "Apple" / "_Keys" / "distctl.env"
+
+
+def machine_env() -> dict:
+    out = {}
+    if MACHINE_ENV.is_file():
+        for line in MACHINE_ENV.read_text().splitlines():
+            k, sep, v = line.strip().partition("=")
+            if sep and not k.startswith("#"):
+                out[k.strip()] = v.strip().strip('"')
+    return out
+
+
 def asc_client():
     """ASC client from scripts/asc-provision.py. Key id and issuer come from the environment
     (set by bootstrap-machine); openssl reads the .p8, this process never does."""
-    kid, iss = os.environ.get("DISTCTL_ASC_KEY_ID"), os.environ.get("DISTCTL_ASC_ISSUER")
+    local = machine_env()
+    kid = os.environ.get("DISTCTL_ASC_KEY_ID") or local.get("DISTCTL_ASC_KEY_ID")
+    iss = os.environ.get("DISTCTL_ASC_ISSUER") or local.get("DISTCTL_ASC_ISSUER")
     if not kid or not iss:
-        raise RuntimeError("chybí DISTCTL_ASC_KEY_ID / DISTCTL_ASC_ISSUER (nastaví bootstrap-machine)")
+        raise RuntimeError(f"chybí DISTCTL_ASC_KEY_ID / DISTCTL_ASC_ISSUER: zapiš je do {MACHINE_ENV.relative_to(DIST_ROOT)} "
+                           "(klíč ASO App Manager, App Store Connect → Users and Access → Integrations)")
     key = os.environ.get("DISTCTL_ASC_KEY") or str(DIST_ROOT / "Apple" / "_Keys" / f"AuthKey_{kid}.p8")
     prov = load_script("asc-provision")
     return prov, prov.ASC(prov.token(key, kid, iss))

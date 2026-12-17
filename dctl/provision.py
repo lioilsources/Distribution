@@ -45,7 +45,8 @@ def steps(app: dict, core) -> list[dict]:
                 f"firebase appdistribution:group:create alfa alfa --project <{alias}>",
          "done": None},
         {"id": "keystore", "who": "distctl",
-         "what": f"upload keystore: sdílený {SHARED_KEYSTORE} (R5) nebo vlastní Android/{folder}/",
+         "what": f"upload keystore Android/{folder}/ (nová appka: vytvoří `distctl secrets sync "
+                 f"{app['slug']} --new-keystore --apply` a uloží do Bitwardenu)",
          "done": shared_ks.exists() or per_app_ks.exists()},
     ]
 

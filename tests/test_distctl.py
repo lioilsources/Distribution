@@ -239,6 +239,22 @@ class SecretsAndChecklistTest(unittest.TestCase):
         row = [r for r in rows if r[0] == "FIREBASE_ANDROID_APP_ID"][0]
         self.assertEqual(row[1:], ("arg:--firebase-app-id", True))
 
+    def test_new_keystore_counts_as_available(self):
+        rows = distctl.secrets_plan(app(repo="lioilsources/Demo", folder="NoSuchFolderX", new_keystore=True))
+        row = [r for r in rows if r[0] == "ANDROID_KEYSTORE_BASE64"][0]
+        self.assertEqual(row[1:], ("new:--new-keystore", True))
+
+    def test_machine_env_is_parsed(self):
+        from dctl import common
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "distctl.env"
+            f.write_text('# ids\nDISTCTL_ASC_KEY_ID=ABC123\nDISTCTL_ASC_ISSUER="u-u"\n')
+            old, common.MACHINE_ENV = common.MACHINE_ENV, f
+            try:
+                self.assertEqual(common.machine_env(), {"DISTCTL_ASC_KEY_ID": "ABC123", "DISTCTL_ASC_ISSUER": "u-u"})
+            finally:
+                common.MACHINE_ENV = old
+
     def test_missing_sources_get_hints_and_apply_refused(self):
         rows = [("IOS_PROVISION_PROFILE_BASE64", "file:Apple/<folder>/*.mobileprovision", False),
                 ("FIREBASE_SERVICE_ACCOUNT_KEY", "file:Android/_GoogleConsole/Firebase", False),
