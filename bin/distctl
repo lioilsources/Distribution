@@ -9,7 +9,7 @@ Subcommands (dry run by default; --apply does the real thing):
   doctor <slug> | --all
   new <slug> --name N --repo R --path P   template into the app repo + registry entry
   provision <slug> [--apply]              App ID, profile, TestFlight Alfa, Firebase, keystore
-  secrets sync <slug> [--firebase-app-id ID] [--apply]
+  secrets sync <slug> [--firebase-app-id ID] [--new-keystore] [--apply]
   release <slug> --tag vX.Y.Z[-alpha.N] [--store] [--apply]
   store pull|push <slug> [--apply]        listing texts from store/listing/<lang>.json
   iap plan|sync <slug> [--apply]          products from store/products.json, prices from tiers
@@ -517,6 +517,11 @@ def secrets_plan(app: dict) -> list[tuple[str, str, bool | None]]:
         if name == "FIREBASE_ANDROID_APP_ID" and app.get("firebase_app_id"):
             rows.append((name, "arg:--firebase-app-id", True))
             continue
+        # A new app (nothing in Play yet) gets a fresh upload keystore from setup-gh-secrets.sh,
+        # which also stores it in Bitwarden. Never for an app already signed in Play.
+        if name == "ANDROID_KEYSTORE_BASE64" and app.get("new_keystore"):
+            rows.append((name, "new:--new-keystore", True))
+            continue
         if src.startswith("file:"):
             rel = src[5:].replace("<folder>", folder)
             if "*" in rel:
@@ -551,6 +556,11 @@ def cmd_secrets(args) -> int:
         if not re.match(r"^1:\d+:android:[0-9a-f]+$", args.firebase_app_id):
             raise Fail("--firebase-app-id má tvar 1:<číslo projektu>:android:<hex> (Firebase → Project settings)")
         app = {**app, "firebase_app_id": args.firebase_app_id}
+    if args.new_keystore:
+        ks = DIST_ROOT / "Android" / (app.get("folder") or app["name"]) / "upload-keystore.jks"
+        if ks.exists():
+            raise Fail(f"--new-keystore: {ks.relative_to(DIST_ROOT)} už existuje, volbu vynech")
+        app = {**app, "new_keystore": True}
     rows = secrets_plan(app)
     for name, src, ok in rows:
         mark = {True: "ok     ", False: "MISSING", None: "vault  "}[ok]
@@ -566,6 +576,8 @@ def cmd_secrets(args) -> int:
         return 1 if missing else 0
     if missing:
         raise Fail("--apply odmítnuto: chybí " + ", ".join(missing))
+    if getattr(args, "new_keystore", False) and app.get("legacy"):
+        raise Fail("--new-keystore jen pro novou appku; legacy appka má keystore v Bitwardenu")
     # Real path: values come from the vault and key files inside setup-gh-secrets.sh
     # and go to `gh secret set` via stdin; nothing is printed.
     script = DIST_ROOT / "scripts" / "setup-gh-secrets.sh"
@@ -639,6 +651,8 @@ def main(argv=None) -> int:
     s.add_argument("slug")
     s.add_argument("--apply", action="store_true", help="really set the secrets")
     s.add_argument("--firebase-app-id", help="Firebase Android App ID instead of google-services.json")
+    s.add_argument("--new-keystore", action="store_true",
+                   help="new app not yet in Play: let setup-gh-secrets.sh generate the upload keystore")
     s.add_argument("--dry-run", action="store_true", help="default; kept for clarity")
     c = sub.add_parser("checklist")
     c.add_argument("slug")
