@@ -9,7 +9,7 @@ Subcommands (dry run by default; --apply does the real thing):
   doctor <slug> | --all
   new <slug> --name N --repo R --path P   template into the app repo + registry entry
   provision <slug> [--apply]              App ID, profile, TestFlight Alfa, Firebase, keystore
-  secrets sync <slug> [--apply]
+  secrets sync <slug> [--firebase-app-id ID] [--apply]
   release <slug> --tag vX.Y.Z[-alpha.N] [--store] [--apply]
   store pull|push <slug> [--apply]        listing texts from store/listing/<lang>.json
   iap plan|sync <slug> [--apply]          products from store/products.json, prices from tiers
@@ -513,6 +513,10 @@ def secrets_plan(app: dict) -> list[tuple[str, str, bool | None]]:
     rows = []
     for name, src in SECRETS:
         ok = None
+        # The App ID shown in Firebase project settings; spares downloading google-services.json.
+        if name == "FIREBASE_ANDROID_APP_ID" and app.get("firebase_app_id"):
+            rows.append((name, "arg:--firebase-app-id", True))
+            continue
         if src.startswith("file:"):
             rel = src[5:].replace("<folder>", folder)
             if "*" in rel:
@@ -542,6 +546,11 @@ def cmd_secrets(args) -> int:
     app = find_app(load_registry(), args.slug)
     if not app.get("repo"):
         raise Fail("v registru chybí 'repo'; doplň ho")
+    if args.firebase_app_id:
+        # Given on the command line, not kept in the public registry.
+        if not re.match(r"^1:\d+:android:[0-9a-f]+$", args.firebase_app_id):
+            raise Fail("--firebase-app-id má tvar 1:<číslo projektu>:android:<hex> (Firebase → Project settings)")
+        app = {**app, "firebase_app_id": args.firebase_app_id}
     rows = secrets_plan(app)
     for name, src, ok in rows:
         mark = {True: "ok     ", False: "MISSING", None: "vault  "}[ok]
@@ -563,6 +572,8 @@ def cmd_secrets(args) -> int:
     cmd = [str(script), "--repo", repo_full(app), "--app", app.get("folder") or app["name"]]
     if app.get("bundle_id"):
         cmd += ["--bundle-id", app["bundle_id"]]
+    if app.get("firebase_app_id"):
+        cmd += ["--firebase-app-id", app["firebase_app_id"]]
     return subprocess.call(cmd)
 
 
@@ -627,6 +638,7 @@ def main(argv=None) -> int:
     s.add_argument("action", choices=["sync"])
     s.add_argument("slug")
     s.add_argument("--apply", action="store_true", help="really set the secrets")
+    s.add_argument("--firebase-app-id", help="Firebase Android App ID instead of google-services.json")
     s.add_argument("--dry-run", action="store_true", help="default; kept for clarity")
     c = sub.add_parser("checklist")
     c.add_argument("slug")

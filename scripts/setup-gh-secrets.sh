@@ -111,12 +111,14 @@ ANDROID_KEYSTORE=""          # auto-discovered if empty
 ANDROID_KEY_ALIAS="upload"
 ANDROID_KEYSTORE_PASSWORD="" # looked up in BW or generated
 BUNDLE_ID=""                 # defaults to com.ol1n.<AppName>; used to match Firebase app id
+FIREBASE_APP_ID=""           # Firebase Android App ID; skips google-services.json
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo)                      REPO="$2";                      shift 2 ;;
     --app)                       APP_NAME="$2";                  shift 2 ;;
     --bundle-id)                 BUNDLE_ID="$2";                 shift 2 ;;
+    --firebase-app-id)           FIREBASE_APP_ID="$2";           shift 2 ;;
     --provision-profile)         PROVISION_PROFILE="$2";         shift 2 ;;
     --asc-private-key)           ASC_PRIVATE_KEY="$2";           shift 2 ;;
     --android-keystore)          ANDROID_KEYSTORE="$2";          shift 2 ;;
@@ -439,7 +441,10 @@ fi
 
 # App id: from the per-app google-services.json, matched by package name.
 GSVC="$DIST_DIR/Android/${APP_NAME}/google-services.json"
-if [[ -f "$GSVC" ]]; then
+if [[ -n "$FIREBASE_APP_ID" ]]; then
+  info "Firebase app id: $FIREBASE_APP_ID  (z registru)"
+  gh_secret FIREBASE_ANDROID_APP_ID "$FIREBASE_APP_ID"
+elif [[ -f "$GSVC" ]]; then
   APP_ID=$(jq -r --arg pkg "$BUNDLE_ID" \
     '.client[] | select(.client_info.android_client_info.package_name==$pkg) | .client_info.mobilesdk_app_id' "$GSVC" 2>/dev/null | head -1)
   if [[ -z "$APP_ID" ]]; then  # case-insensitive fallback on the app-name suffix
