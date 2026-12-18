@@ -384,7 +384,7 @@
       "stack": "flutter",
       "bundle_id": "com.ol1n.megajob",
       "play_package": "com.ol1n.megajob",
-      "firebase_project": null,
+      "firebase_project": "p2",
       "profile": "app",
       "tier": null,
       "iap": false,
