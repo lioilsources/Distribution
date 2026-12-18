@@ -710,6 +710,25 @@
       "iap": null,
       "telemetry": null,
       "langs": null
+    },
+    {
+      "slug": "kosmomat",
+      "name": "KosmoMat",
+      "folder": "KosmoMat",
+      "repo": "lioilsources/Kosmomat",
+      "dir": "app",
+      "stack": "flutter",
+      "bundle_id": "com.ol1n.kosmomat",
+      "play_package": "com.ol1n.kosmomat",
+      "firebase_project": "p2",
+      "profile": "app",
+      "tier": null,
+      "iap": false,
+      "telemetry": null,
+      "langs": [
+        "cs",
+        "en"
+      ]
     }
   ]
 }
