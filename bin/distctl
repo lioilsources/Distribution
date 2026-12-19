@@ -15,6 +15,7 @@ Subcommands (dry run by default; --apply does the real thing):
   iap plan|sync <slug> [--apply]          products from store/products.json, prices from tiers
   forms <slug>                            store declarations from the profile
   checklist <slug>                        what stays manual
+  beta group|review <slug> [--name Pilot] TestFlight external group, Beta App Review plan
 Subcommand modules beyond registry/doctor/iap plan/secrets/checklist live in dctl/.
 """
 from __future__ import annotations
@@ -656,10 +657,10 @@ def main(argv=None) -> int:
     s.add_argument("--dry-run", action="store_true", help="default; kept for clarity")
     c = sub.add_parser("checklist")
     c.add_argument("slug")
-    from dctl import forms, newapp, provision, release, store
+    from dctl import forms, newapp, provision, release, store, testflight
     core = types.SimpleNamespace(**globals())
     extra = {}
-    for mod in (provision, release, store, forms, newapp):
+    for mod in (provision, release, store, forms, newapp, testflight):
         extra.update(mod.register(sub, core))
     args = ap.parse_args(argv)
     if args.cmd == "doctor" and not args.all and not args.slug:

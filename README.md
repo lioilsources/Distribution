@@ -21,6 +21,7 @@ bin/distctl store pull|push <appka> [--apply]  # texty ze store/listing/<jazyk>.
 bin/distctl iap plan|sync <appka> [--apply]    # store/products.json → produkty a ceny z úrovní
 bin/distctl forms <appka> [--path P]      # odpovědi podle profilu a store/forms.json data_collected
 bin/distctl checklist <appka>             # ruční kroky v obchodech s hodnotami z registru
+bin/distctl beta group|review <appka> [--name Pilot] [--apply]  # TestFlight externí skupina, plán Beta App Review
 ```
 
 Bez `--apply` vše jen vypíše plán (požadavky na API, příkazy). Podpříkazy nad rámec
@@ -55,6 +56,9 @@ registru a doctoru jsou v `dctl/`.
 - Volatelné workflowy: `.github/workflows/release-{ios,android}.yml` generuje
   `scripts/gen-reusable.py` ze zlatých kopií ve `workflows/`; CI hlídá, že sedí. Appka je volá
   přes `@v1`: tag `v1` založí Olin, až to ověří na jedné appce.
+- `beta group`: externí skupina TestFlightu pro lidi mimo náš tým (piloti), bez veřejného odkazu a bez
+  testerů. `beta review` vypíše, co chce Beta App Review (demo účet, kontakt `business@olin.now`, privacy
+  stránka), a plán požadavků; odeslání do review `--apply` zatím neumí. Není to vydání do obchodu.
 - Zatím chybí: `bootstrap-machine`, `submit`.
 
 ---

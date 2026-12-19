@@ -18,7 +18,7 @@ _spec = importlib.util.spec_from_loader("distctl_t2", _loader)
 distctl = importlib.util.module_from_spec(_spec)
 _loader.exec_module(distctl)
 
-from dctl import common, forms, newapp, provision, release, store  # noqa: E402  (path set by bin/distctl)
+from dctl import common, forms, newapp, provision, release, store, testflight  # noqa: E402  (path set by bin/distctl)
 
 CORE = types.SimpleNamespace(**vars(distctl))
 
@@ -327,6 +327,35 @@ class NewAppTest(EnvCase):
         with redirect_stdout(io.StringIO()):
             newapp.cmd_new(args, core)
         self.assertEqual(json.loads(reg.read_text())["apps"][0]["dart_defines"], ["AVATAR_API_URL"])
+
+
+class TestFlightTest(unittest.TestCase):
+    def test_group_is_external_without_public_link(self):
+        reqs = testflight.group_plan(app(), "Pilot")
+        post = [r for r in reqs if r.method == "POST"]
+        self.assertEqual(len(post), 1)
+        attrs = post[0].body["data"]["attributes"]
+        self.assertEqual(attrs["name"], "Pilot")
+        self.assertIs(attrs["isInternalGroup"], False)
+        self.assertIs(attrs["publicLinkEnabled"], False)
+        self.assertIn("com.ol1n.demo", reqs[0].path)
+
+    def test_review_plan_uses_public_contact_and_no_real_credentials(self):
+        reqs = testflight.review_plan(app())
+        text = "\n".join(r.line() for r in reqs)
+        self.assertIn("business@olin.now", text)
+        self.assertIn("https://lioilsources.github.io/Demo/privacy.html", text)
+        self.assertIn("<heslo>", text)
+        self.assertEqual(reqs[-1].path, "/v1/betaAppReviewSubmissions")
+
+    def test_cli_group_dry_run_and_review_apply_refused(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = distctl.main(["beta", "group", "megajob"])
+        self.assertEqual(rc, 0)
+        self.assertIn("dry run", buf.getvalue())
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(distctl.main(["beta", "review", "megajob", "--apply"]), 2)
 
 
 class ReusableWorkflowTest(unittest.TestCase):
