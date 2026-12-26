@@ -44,7 +44,7 @@ FIELDS = {
     "telemetry": (bool, type(None)), "langs": (list, type(None)),
 }
 OPTIONAL = {"legacy": bool, "note": str, "dart_defines": list}
-STACKS = {"flutter", "unity", "godot", "capacitor", "web"}
+STACKS = {"flutter", "unity", "unreal", "godot", "capacitor", "web"}
 PROFILES = {"kids", "game", "app"}
 FIREBASE_ALIASES = {"p1", "p2"}
 BUNDLE_RE = re.compile(r"^com\.ol1n\.[A-Za-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)*$")
