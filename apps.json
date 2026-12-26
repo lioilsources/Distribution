@@ -729,6 +729,25 @@
         "cs",
         "en"
       ]
+    },
+    {
+      "slug": "sjezdue",
+      "name": "SjezdUE",
+      "folder": "SjezdUE",
+      "repo": "lioilsources/SjezdUE",
+      "dir": ".",
+      "stack": "unreal",
+      "bundle_id": "com.ol1n.sjezdue",
+      "play_package": "com.ol1n.sjezdue",
+      "firebase_project": "p2",
+      "profile": "app",
+      "tier": null,
+      "iap": false,
+      "telemetry": null,
+      "langs": [
+        "cs",
+        "en"
+      ]
     }
   ]
 }
