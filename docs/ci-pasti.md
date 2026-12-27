@@ -80,6 +80,13 @@ stávající instalace Doodlebugs téže verze; ta i její služba `m2-unity` z�
 Registrační token jde jen přes ssh stdin do `ACTIONS_RUNNER_INPUT_TOKEN`. Opakované spuštění
 jen ověří a nastartuje službu.
 
+**Flutter cache nové instance.** Každá instance má vlastní `_work/_tool/flutter`. První
+běh `subosito/flutter-action` stahuje celé SDK (2 GB) přes domácí linku: u Avataru
+(25. 12. 2026) 46 min stahování a rozbalování pak nestihlo limit jobu. Před prvním releasem
+naklonuj stejnou verzi z jiné instance (APFS klon, okamžitě):
+`cp -cR <root>/<Jiná>/_work/_tool/flutter/stable-<ver>-arm64 <root>/<App>/_work/_tool/flutter/`.
+Verzi určuje `flutter-version` v golden `release-ios.yml`.
+
 **Xcode přes DEVELOPER_DIR, ne `xcode-select -s`.** Skript zapíše do `.env` runneru
 `DEVELOPER_DIR` = aktuální `xcode-select -p` na M2 (cesta v repu není, veřejná repa ji
 nesmí obsahovat). Krok „Self-hosted environment“ ji přebije proměnnou repa
@@ -179,6 +186,7 @@ a `APP_STORE_CONNECT_API_KEY_BASE64`. `setup-gh-secrets.sh` nastavuje tyto i sta
 | `Cannot determine the Apple ID from Bundle ID 'X'` | Appka s bundle ID X v ASC není (jiný tým, velikost písmen), **je založená jen pro jinou platformu** (Papanek: jen macOS), nebo `APP_STORE_CONNECT_API_*` secrets k sobě nepatří | `scripts/asc-check.py` (spouští ho i `setup-gh-secrets.sh`): exit 3 = založit appku, exit 4 = Add Platform → iOS, exit 2 = opravit secrets |
 | Firebase upload přeskočen (skipped) | GitHub Release krok selhal s `already_exists` | `continue-on-error: true` na Release kroku |
 | iOS job čeká `Waiting for a runner to pick up this job` a zruší se | Hostovaný `xcode-27` nemá volný runner | `setup-m2-runner.sh` + `IOS_RUNNER` (viz Self-hosted) |
+| První release na nové M2 instanci: „Set up Flutter“ stahuje 2 GB a po 90 min se zruší | Instance má prázdnou `_work/_tool/flutter`, domácí linka dá ~0,8 MB/s | Před prvním během naklonovat SDK z jiné instance (viz Self-hosted, Flutter cache) |
 | `No DEVELOPER_DIR on this runner` / `No Xcode at …` | Runner bez `DEVELOPER_DIR` v `.env` nebo špatná `IOS_DEVELOPER_DIR` | Znovu `setup-m2-runner.sh`, opravit proměnnou |
 | `Run Release iOS has already completed` | `gh run watch` zachytil starý run | Zkontrolovat ID nového runu: `gh run list --limit 3` |
 
