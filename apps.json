@@ -641,10 +641,10 @@
       "bundle_id": "com.ol1n.swypeKids",
       "play_package": null,
       "firebase_project": null,
-      "profile": "kids",
+      "profile": "game",
       "tier": null,
       "iap": null,
-      "telemetry": false,
+      "telemetry": true,
       "langs": null
     },
     {
