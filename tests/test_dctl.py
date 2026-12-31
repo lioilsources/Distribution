@@ -9,6 +9,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -391,3 +392,65 @@ class ReusableWorkflowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BootstrapTest(unittest.TestCase):
+    """distctl bootstrap-machine with a fake `bw`; no vault, no network."""
+
+    def setUp(self):
+        from dctl import bootstrap
+        self.b = bootstrap
+        self.items = [
+            {"id": "i1", "attachments": [{"id": "a1", "fileName": "AuthKey_AAA111.p8"},
+                                         {"id": "a2", "fileName": "notes.txt"}]},
+            {"id": "i2", "attachments": [{"id": "a3", "fileName": "AuthKey_BBB222_CI.p8"}]},
+            {"id": "i3", "attachments": None},
+        ]
+
+    def fake_run(self, calls):
+        items = self.items
+
+        def run(cmd, capture_output=True, text=True):
+            calls.append(cmd)
+            out = ""
+            if cmd[1:3] == ["list", "items"]:
+                out = json.dumps(items)
+            elif cmd[1:3] == ["get", "attachment"]:
+                Path(cmd[cmd.index("--output") + 1]).write_text("k")
+            return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
+        return run
+
+    def test_vault_keys_filters_names(self):
+        names = [n for n, _, _ in self.b.vault_keys(self.items)]
+        self.assertEqual(names, ["AuthKey_AAA111.p8", "AuthKey_BBB222_CI.p8"])
+
+    def test_dry_run_downloads_nothing(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"BW_SESSION": "x"}):
+            calls = []
+            args = types.SimpleNamespace(apply=False, force=False)
+            core = types.SimpleNamespace(Fail=RuntimeError)
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(self.b.cmd_bootstrap(args, core, self.fake_run(calls), Path(d)), 0)
+            self.assertFalse(any(c[1] == "get" for c in calls))
+            self.assertEqual(list(Path(d).iterdir()), [])
+
+    def test_apply_writes_600_and_skips_existing(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"BW_SESSION": "x"}):
+            Path(d, "AuthKey_AAA111.p8").write_text("old")
+            calls = []
+            args = types.SimpleNamespace(apply=True, force=False)
+            core = types.SimpleNamespace(Fail=RuntimeError)
+            with redirect_stdout(io.StringIO()):
+                self.b.cmd_bootstrap(args, core, self.fake_run(calls), Path(d))
+            self.assertEqual(Path(d, "AuthKey_AAA111.p8").read_text(), "old")
+            new = Path(d, "AuthKey_BBB222_CI.p8")
+            self.assertTrue(new.is_file())
+            self.assertEqual(new.stat().st_mode & 0o777, 0o600)
+            self.assertFalse(any(p.name.endswith(".part") for p in Path(d).iterdir()))
+
+    def test_needs_session(self):
+        env = {k: v for k, v in os.environ.items() if k != "BW_SESSION"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(RuntimeError):
+                self.b.cmd_bootstrap(types.SimpleNamespace(apply=False, force=False),
+                                     types.SimpleNamespace(Fail=RuntimeError), self.fake_run([]))
