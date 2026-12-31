@@ -2,7 +2,7 @@
 """distctl: one tool for releasing lioilsources apps (plan DevConventions 07 §D, §E).
 
 Python 3 stdlib only. Sessions may run every subcommand except
-`bootstrap-machine` (not implemented here yet). Secret values are never printed.
+`bootstrap-machine` (Olin runs it, it needs his vault). Secret values are never printed.
 
 Subcommands (dry run by default; --apply does the real thing):
   registry list | show <slug> | check
@@ -16,6 +16,7 @@ Subcommands (dry run by default; --apply does the real thing):
   forms <slug>                            store declarations from the profile
   checklist <slug>                        what stays manual
   beta group|review <slug> [--name Pilot] TestFlight external group, Beta App Review plan
+  bootstrap-machine [--apply] [--force]   ASC .p8 keys from Bitwarden into Apple/_Keys
 Subcommand modules beyond registry/doctor/iap plan/secrets/checklist live in dctl/.
 """
 from __future__ import annotations
@@ -568,7 +569,7 @@ def cmd_secrets(args) -> int:
         print(f"  {mark} {name:<34} {src}")
     missing = [n for n, _, ok in rows if ok is False]
     if missing:
-        print("Na tomhle stroji chybí zdroje. Doplní je `distctl bootstrap-machine` (zatím není) "
+        print("Na tomhle stroji chybí zdroje. Doplní je `distctl bootstrap-machine` (klíče .p8) "
               "nebo Olin z Bitwardenu; nic nekopíruj z jiného stroje:")
         for h in missing_hints(rows):
             print(f"  - {h}")
@@ -657,10 +658,10 @@ def main(argv=None) -> int:
     s.add_argument("--dry-run", action="store_true", help="default; kept for clarity")
     c = sub.add_parser("checklist")
     c.add_argument("slug")
-    from dctl import forms, newapp, provision, release, store, testflight
+    from dctl import bootstrap, forms, newapp, provision, release, store, testflight
     core = types.SimpleNamespace(**globals())
     extra = {}
-    for mod in (provision, release, store, forms, newapp, testflight):
+    for mod in (provision, release, store, forms, newapp, testflight, bootstrap):
         extra.update(mod.register(sub, core))
     args = ap.parse_args(argv)
     if args.cmd == "doctor" and not args.all and not args.slug:

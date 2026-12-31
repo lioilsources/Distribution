@@ -50,7 +50,7 @@ registru a doctoru jsou v `dctl/`.
   chtějí Olinovo „vydej do obchodu“ v chatu, předané jako `DISTCTL_OWNER_SAID="vydej do obchodu"`.
 - `--apply` u `provision`, `store`, `iap sync` čte klíče z disku (ASC přes `DISTCTL_ASC_KEY_ID`,
   `DISTCTL_ASC_ISSUER`; Play přes `DISTCTL_PLAY_SA`; Firebase projekt přes
-  `DISTCTL_FIREBASE_P2`). Hodnoty nastaví `bootstrap-machine`, do repa nepatří.
+  `DISTCTL_FIREBASE_P2`). Hodnoty patří do `Apple/_Keys/distctl.env`, do repa ne.
 - Šablona repa appky: `templates/app/` (`store/listing`, `store/products.json`, `store/forms.json`,
   volající workflow `release.yml`).
 - Volatelné workflowy: `.github/workflows/release-{ios,android}.yml` generuje
@@ -59,7 +59,12 @@ registru a doctoru jsou v `dctl/`.
 - `beta group`: externí skupina TestFlightu pro lidi mimo náš tým (piloti), bez veřejného odkazu a bez
   testerů. `beta review` vypíše, co chce Beta App Review (demo účet, kontakt `business@olin.now`, privacy
   stránka), a plán požadavků; odeslání do review `--apply` zatím neumí. Není to vydání do obchodu.
-- Zatím chybí: `bootstrap-machine`, `submit`.
+- `bootstrap-machine`: stáhne z Bitwardenu všechny přílohy `AuthKey_*.p8` do `Apple/_Keys/`
+  (chmod 600, existující nepřepisuje bez `--force`). Položku hledá podle názvů příloh, takže její
+  jméno v repu není. Spouští Olin, jednou na stroj:
+  `export BW_SESSION=$(bw unlock --raw) && bin/distctl bootstrap-machine --apply`.
+  Zatím jen klíče ASC; `distctl.env`, Play service account a p12 doplní další krok.
+- Zatím chybí: `submit`.
 
 ---
 
