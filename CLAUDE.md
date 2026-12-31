@@ -27,24 +27,24 @@ Android/<AppName>/    ← upload-keystore.jks, google-services.json (gitignore)
 scripts/              ← setup-gh-secrets.sh, align-project.sh, asc-check.py, asc-provision.py, diag-ios-*.sh,
                          setup-m2-runner.sh (self-hosted iOS runner na M2, vars.IOS_RUNNER)
 workflows/            ← golden šablony ci.yml + release-{ios,android,macos,windows,linux}.yml
+.github/workflows/    ← check.yml (gate v CI) a reusable release-{ios,android}.yml (`scripts/gen-reusable.py`, appky volají @v1)
+apps.json, bin/distctl, dctl/, templates/app/, tests/   ← viz Registr appek a distctl
 docs/ci-pasti.md      ← iOS signing, Android, secrets, tabulka chyb
 ```
 
-### Přehled appek
-
-| App | repo | `--app-dir` | `--app` | bundle-id |
-|-----|------|-------------|---------|-----------|
-| Kiran | lioilsources/Kiran | `tyrian_mobile` | `Kirian` | `com.ol1n.kiran` |
-| MirrorBooth | lioilsources/MirrorBooth | `mirrorbooth` | `MirrorBooth` | `com.ol1n.mirrorbooth` |
-| PoetryStream | lioilsources/PoetryStream | `poetry_stream` | `PoetryStream` | `com.ol1n.poetrystream` |
-| DuolingoCards | lioilsources/DuolingoCards | `.` | `DuolingoCards` | `com.ol1n.duolingoCards` |
-| SwypeKids | lioilsources/SwypeKids | `.` | `SwypeKids` | `com.ol1n.swypeKids` |
-| DoodlebugsRevival | lioilsources/doodlebugs-revival | `.` | `DoodlebugsRevival` | `com.ol1n.doodlebugsRevival` |
-| MangaPrompts | lioilsources/MangaPrompts | `.` | `MangaPrompts` | `com.ol1n.MangaPrompts` |
-| BioDefenseRogue | lioilsources/BioDefenseRogue | `immunorun` | `BioDefenseRogue` | `com.ol1n.bioDefenseRogue` |
-| AudioScanner | lioilsources/AudioScanner | `.` | `AudioScanner` | `com.ol1n.audioScanner` |
-| Skatepark | lioilsources/ChrestysSkatepark | `rattleramp` | `Skatepark` | `com.ol1n.chrestysSkatepark` |
-| PMTracker | lioilsources/PMTracker | `app` | `PMTracker` | `com.ol1n.pmtracker` |
+### Registr appek a distctl
+Jediný zdroj o appkách je `apps.json` (46 záznamů: slug, repo, `dir`, stack, bundle id, Play balíček,
+Firebase projekt, profil kids|game|app, tier, iap, telemetry, langs). Bez ručních tabulek v docs:
+```
+bin/distctl registry list | show <slug> | check     # check je součást gate
+bin/distctl doctor <slug> | --all                    # jen čte; exit 1 při chybě
+bin/distctl new|provision|secrets sync|release|store|iap|forms|checklist|beta <slug> [--apply]
+bin/distctl bootstrap-machine                        # ASC .p8 z Bitwardenu; spouští Olin
+```
+Bez `--apply` je každý příkaz dry run, hodnoty secrets se nevypisují. Moduly v `dctl/`, testy `tests/`,
+kostra nové appky `templates/app/`, plán `Prompts/PLAN-nova-appka-jednim-prikazem.md`.
+Alias `--app` u `setup-gh-secrets.sh`/`align-project.sh` bývá jiný než slug (např. Kiran → `Kirian`,
+ChrestysSkatepark → `Skatepark`): hledej v `apps.json`.
 
 ## Invarianty
 - **Golden = `workflows/`.** `align-project.sh` z něj instaluje `ci.yml`, `release-ios.yml`,
