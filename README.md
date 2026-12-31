@@ -274,7 +274,9 @@ gh variable set IOS_RUNNER --repo lioilsources/<AppName> --body '["self-hosted",
 
 Skript na M2 založí samostatnou instanci runneru `m2-ios-<AppName>` (osobní účet = runner
 per repo) jako launchd službu. Jiné Xcode pro jednu appku: `gh variable set IOS_DEVELOPER_DIR`.
-Pasti a úklid: `docs/ci-pasti.md`.
+Stejná proměnná přepne i `release-macos.yml` (výchozí `macos-15`; jen pro macOS platí
+`MACOS_RUNNER`, má přednost); zkušební build bez vydání:
+`gh workflow run release-macos.yml`. Pasti a úklid: `docs/ci-pasti.md`.
 
 ### Krok 7 — Test release
 

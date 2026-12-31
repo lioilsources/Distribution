@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+  # Trial build: the ZIP becomes an artifact of the run, nothing is released.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -11,9 +13,29 @@ permissions:
 jobs:
   build-macos:
     name: Build & Release macOS
-    runs-on: macos-15
+    # A repo with vars.IOS_RUNNER (scripts/setup-m2-runner.sh) builds on the self-hosted M2,
+    # the others on GitHub's Mac. vars.MACOS_RUNNER overrides it for macOS alone.
+    runs-on: ${{ fromJSON(vars.MACOS_RUNNER || vars.IOS_RUNNER || '"macos-15"') }}
+    timeout-minutes: 60
 
     steps:
+      # Self-hosted only: Xcode through DEVELOPER_DIR, never xcode-select -s; the pub cache
+      # stays inside this runner instance. Details in release-ios.yml.
+      - name: Self-hosted environment
+        if: runner.environment == 'self-hosted'
+        env:
+          IOS_DEVELOPER_DIR: ${{ vars.IOS_DEVELOPER_DIR }}
+        run: |
+          DIR=${IOS_DEVELOPER_DIR:-${DEVELOPER_DIR:-}}
+          [ -n "$DIR" ] || { echo "::error::No DEVELOPER_DIR on this runner and no vars.IOS_DEVELOPER_DIR"; exit 1; }
+          [ -x "$DIR/usr/bin/xcodebuild" ] || { echo "::error::No Xcode at $DIR"; exit 1; }
+          CACHE=$(dirname "$RUNNER_TEMP")/_cache
+          mkdir -p "$CACHE"
+          {
+            echo "DEVELOPER_DIR=$DIR"
+            echo "PUB_CACHE=$CACHE/pub"
+          } >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@v5
 
@@ -22,7 +44,8 @@ jobs:
         with:
           flutter-version: '3.50.x'
           channel: stable
-          cache: true
+          # Self-hosted keeps the SDK in its tool cache; uploading it takes longer than the build.
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Install dependencies
         working-directory: tyrian_mobile
@@ -32,12 +55,24 @@ jobs:
         working-directory: tyrian_mobile
         run: flutter build macos --debug
 
+      # ditto keeps the frameworks' symlinks; `zip -r` follows them, which triples the
+      # size and breaks the signature. A branch name may hold slashes (trial builds).
       - name: Package as ZIP
         run: |
-          cd "tyrian_mobile/build/macos/Build/Products/Debug"
-          zip -r "$OLDPWD/Kiran-${{ github.ref_name }}-macOS.zip" "tyrian_mobile.app"
+          APP="tyrian_mobile/build/macos/Build/Products/Debug/tyrian_mobile.app"
+          codesign --verify --deep --strict "$APP" || echo "::warning::The app's signature does not verify"
+          ditto -c -k --keepParent "$APP" "Kiran-${GITHUB_REF_NAME//\//-}-macOS.zip"
+
+      - name: Upload trial build
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-trial
+          path: Kiran-*-macOS.zip
+          retention-days: 3
 
       - name: Upload to GitHub Release
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           files: Kiran-${{ github.ref_name }}-macOS.zip

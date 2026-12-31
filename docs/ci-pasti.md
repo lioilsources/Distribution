@@ -71,6 +71,7 @@ runs-on: ${{ fromJSON(vars.IOS_RUNNER || '"xcode-27"') }}
 ```
 
 Bez proměnné nic nemění. `IOS_RUNNER='["self-hosted","m2-ios"]'` pošle job na M2.
+`release-macos.yml` se řídí stejnou proměnnou (`MACOS_RUNNER` má přednost, výchozí `macos-15`).
 
 **Registrace.** `scripts/setup-m2-runner.sh --repo lioilsources/<App>` (z MacBooku). Osobní
 účet nemá org runnery, každá appka má vlastní instanci
@@ -198,6 +199,7 @@ a `APP_STORE_CONNECT_API_KEY_BASE64`. `setup-gh-secrets.sh` nastavuje tyto i sta
 | `deliver` padá při odeslání do review | chybí `review_information` (kontakt, poznámky) | doplnit `review_information`, kontakt `business@olin.now` |
 | `supply` hlásí chybějící release | `supply` chce existující release na tracku | první AAB nahrát jako koncept (`release_status: draft`), pak povýšit |
 | `lintVital` padá u nákupů | `in_app_purchase_android` a lint release buildu | `lint { checkReleaseBuilds = false }` nebo upgrade pluginu, ověřit v Kiranu |
+| macOS appka ze ZIPu hlásí poškození, ZIP je zbytečně velký | `zip -r` nahradí symlinky ve frameworcích kopiemi a rozbije podpis | `ditto -c -k --keepParent` (golden `release-macos.yml`) |
 | `video_player` nejde přeložit na macOS 15 | runner `macos-15` proti Xcode 27 | macOS build na `macos-26` nebo self-hosted M2 |
 | Appka „neexistuje“ v ASC nebo Play | bundle id a package rozlišují velikost písmen | brát `bundle_id` z `apps.json` (`distctl registry show`) |
 | Upload do Firebase projde, e-mail nepřijde | alias skupiny není `alfa` | `distctl doctor <appka>` hlídá `groups:` |
