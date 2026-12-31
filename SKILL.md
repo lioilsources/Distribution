@@ -2,6 +2,10 @@
 
 Kompletní postup od nuly. Předpokládá existující Flutter projekt v `lioilsources/<AppName>`.
 
+> **Nejdřív `bin/distctl`.** Většinu kroků níže dělá za tebe: `distctl new`, `provision`, `secrets sync`, `release`
+> (bez `--apply` jen vypíše, co by udělal), `distctl checklist <slug>` řekne, co zbývá ručně. Ruční postup níže
+> je záloha a vysvětlení, když některý krok selže.
+
 ---
 
 ## Prerekvizity (jednou za developer account — už hotovo)
