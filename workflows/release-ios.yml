@@ -75,7 +75,8 @@ jobs:
         with:
           flutter-version: '3.50.x'
           channel: stable
-          cache: true
+          # Self-hosted keeps the SDK in its tool cache; uploading it takes longer than the build.
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Install dependencies
         working-directory: tyrian_mobile
