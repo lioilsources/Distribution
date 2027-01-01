@@ -330,7 +330,102 @@ class NewAppTest(EnvCase):
         self.assertEqual(json.loads(reg.read_text())["apps"][0]["dart_defines"], ["AVATAR_API_URL"])
 
 
-class TestFlightTest(unittest.TestCase):
+FAKE_PHONE = "+420 111 222 333"   # made up; the real contact never enters this repo
+FAKE_PASSWORD = "kod-918273"
+
+
+def beta_texts(**kw):
+    data = {"sign_in_required": True, "review_notes": "Sign in with the demo account.",
+            "description": {"en": "Shift planning for crews.", "cs": "Plánování směn."},
+            "what_to_test": {"en": "Sign in and open a shift."}}
+    data.update(kw)
+    return data
+
+
+class FakeAsc:
+    """Stands in for the App Store Connect API: canned GET answers, every call recorded."""
+
+    def __init__(self, external="READY_FOR_BETA_SUBMISSION", group="Pilot", internal=False,
+                 processing="VALID", in_group=False, fail_on=None):
+        self.external, self.group, self.internal = external, group, internal
+        self.processing, self.in_group, self.fail_on = processing, in_group, fail_on
+        self.calls = []
+
+    def call(self, method, path, query=None, body=None):
+        self.calls.append((method, path, body))
+        if self.fail_on == (method, path):
+            raise testflight.ApiError(f"ASC {method} {path}: HTTP 409 ENTITY_ERROR")
+        if method != "GET":
+            return {}
+        if path == "apps":
+            return {"data": [{"id": "A1"}]}
+        if path == "apps/A1/betaGroups":
+            groups = [{"id": "G0", "attributes": {"name": "Alfa", "isInternalGroup": True}}]
+            if self.group:
+                groups.append({"id": "G1", "attributes": {"name": self.group, "isInternalGroup": self.internal}})
+            return {"data": groups}
+        if path == "builds":
+            return {"data": [{"id": "B1", "attributes": {"version": "5", "processingState": self.processing},
+                              "relationships": {"preReleaseVersion": {"data": {"id": "P1"}},
+                                                "buildBetaDetail": {"data": {"id": "D1"}}}}],
+                    "included": [{"type": "preReleaseVersions", "id": "P1", "attributes": {"version": "0.1.0"}},
+                                 {"type": "buildBetaDetails", "id": "D1",
+                                  "attributes": {"externalBuildState": self.external}}]}
+        if path == "apps/A1/betaAppReviewDetail":
+            return {"data": {"id": "A1", "attributes": {"contactPhone": FAKE_PHONE, "demoAccountRequired": False}}}
+        if path == "apps/A1/betaAppLocalizations":
+            return {"data": [{"id": "L1", "attributes": {"locale": "en-US"}}]}
+        if path == "builds/B1/betaBuildLocalizations":
+            return {"data": []}
+        if path == "betaGroups/G1/builds":
+            return {"data": [{"id": "B1"}] if self.in_group else []}
+        raise AssertionError(f"unexpected GET {path}")
+
+    def writes(self):
+        return [(m, p) for m, p, _ in self.calls if m != "GET"]
+
+
+class Prompts:
+    """Scripted terminal: answers in order, everything shown is kept for the leak checks."""
+
+    def __init__(self, *answers, secrets=()):
+        self.answers, self.secrets, self.shown = list(answers), list(secrets), []
+
+    def ask(self, prompt):
+        self.shown.append(prompt)
+        return self.answers.pop(0)
+
+    def ask_secret(self, prompt):
+        self.shown.append(prompt)
+        return self.secrets.pop(0)
+
+    def out(self, line=""):
+        self.shown.append(line)
+
+    def text(self):
+        return "\n".join(self.shown)
+
+
+class TestFlightTest(EnvCase):
+    CONTACT = {"first": "Jan", "last": "Novák", "phone": FAKE_PHONE}
+
+    def setUp(self):
+        super().setUp()
+        self.notes = Path(self.tmp.name) / "formulare.md"
+        self._contact_env = os.environ.get("DISTCTL_CONTACT_FILE")
+        os.environ["DISTCTL_CONTACT_FILE"] = str(self.notes)   # never the real private notes
+
+    def tearDown(self):
+        if self._contact_env is None:
+            os.environ.pop("DISTCTL_CONTACT_FILE", None)
+        else:
+            os.environ["DISTCTL_CONTACT_FILE"] = self._contact_env
+        super().tearDown()
+
+    def review(self, api, prompts, texts=None, contact=None):
+        return testflight.run_review(app(), texts or beta_texts(), "Pilot", api, contact or self.CONTACT,
+                                     ask=prompts.ask, ask_secret=prompts.ask_secret, out=prompts.out)
+
     def test_group_is_external_without_public_link(self):
         reqs = testflight.group_plan(app(), "Pilot")
         post = [r for r in reqs if r.method == "POST"]
@@ -341,22 +436,191 @@ class TestFlightTest(unittest.TestCase):
         self.assertIs(attrs["publicLinkEnabled"], False)
         self.assertIn("com.ol1n.demo", reqs[0].path)
 
-    def test_review_plan_uses_public_contact_and_no_real_credentials(self):
-        reqs = testflight.review_plan(app())
-        text = "\n".join(r.line() for r in reqs)
-        self.assertIn("business@olin.now", text)
-        self.assertIn("https://lioilsources.github.io/Demo/privacy.html", text)
-        self.assertIn("<heslo>", text)
-        self.assertEqual(reqs[-1].path, "/v1/betaAppReviewSubmissions")
+    def test_texts_file_found_in_app_dir_or_repo_root(self):
+        self.assertIn("--path", testflight.load_texts(None, app())[1][0])
+        self.assertIn("chybí store/beta.json", testflight.load_texts(self.repo, app())[1][0])
+        (self.repo / "store").mkdir()
+        (self.repo / "store/beta.json").write_text(json.dumps(beta_texts()))
+        texts, problems = testflight.load_texts(self.repo, app(dir="apps/mobile"))
+        self.assertEqual((problems, texts["description"]["cs"]), ([], "Plánování směn."))
+        (self.repo / "apps/mobile/store").mkdir(parents=True)
+        (self.repo / "apps/mobile/store/beta.json").write_text(json.dumps(beta_texts(group="Firmy")))
+        self.assertEqual(testflight.load_texts(self.repo, app(dir="apps/mobile"))[0]["group"], "Firmy")
 
-    def test_cli_group_dry_run_and_review_apply_refused(self):
+    def test_texts_file_rejects_credentials_phone_and_gaps(self):
+        (self.repo / "store").mkdir()
+        f = self.repo / "store/beta.json"
+        for data, expect in [
+            (beta_texts(demo_password="x"), "neznámé pole 'demo_password'"),
+            (beta_texts(description={"cs": "Popis"}), "description nemá 'en'"),
+            (beta_texts(what_to_test={"en": " "}), "what_to_test.en je prázdné"),
+            (beta_texts(what_to_test={"en": "ok", "xx": "ok"}), "what_to_test.xx: neznámý jazyk"),
+            (beta_texts(review_notes=""), "sign_in_required chce review_notes"),
+            (beta_texts(review_notes=f"Call {FAKE_PHONE}."), "review_notes obsahuje telefonní číslo"),
+            (beta_texts(description={"en": "x" * 4001}), "4001 znaků"),
+            (beta_texts(sign_in_required="yes"), "sign_in_required je true nebo false"),
+        ]:
+            f.write_text(json.dumps(data))
+            texts, problems = testflight.load_texts(self.repo, app())
+            self.assertIsNone(texts, expect)
+            self.assertIn(expect, "\n".join(problems))
+        f.write_text("{not json")
+        self.assertIn("neplatný JSON", testflight.load_texts(self.repo, app())[1][0])
+
+    def test_contact_comes_from_the_labelled_line_of_private_notes(self):
+        self.assertEqual(testflight.read_contact(), {"first": None, "last": None, "phone": None})
+        label = testflight.CONTACT_LABEL
+        for line in (f"- {label}: Jan Novák, {FAKE_PHONE}, business@olin.now. <!-- zdroj: Petr Starý -->",
+                     f"| {label} | jméno Jan Novák | telefon {FAKE_PHONE} |",
+                     f"- **{label}:** kontaktní osoba je Jan Novák (tel. {FAKE_PHONE})"):
+            self.notes.write_text(f"# Formuláře\n\n| Kontakt | business@olin.now | totéž |\n{line}\n")
+            self.assertEqual(testflight.read_contact(), self.CONTACT, line)
+        self.notes.write_text(f"- {label}: {FAKE_PHONE}\n")
+        self.assertEqual(testflight.read_contact(), {"first": None, "last": None, "phone": FAKE_PHONE})
+        self.assertEqual(testflight.mask(testflight.e164(FAKE_PHONE)), "…33")
+        self.assertEqual(testflight.mask("abc"), "…")
+
+    def test_review_fills_submits_and_never_shows_phone_or_password(self):
+        api, term = FakeAsc(), Prompts("demo@example.com", "ano", secrets=[FAKE_PASSWORD])
+        self.assertEqual(self.review(api, term), 0)
+        self.assertEqual(api.writes(), [
+            ("PATCH", "betaAppReviewDetails/A1"),
+            ("PATCH", "betaAppLocalizations/L1"),          # en-US exists
+            ("POST", "betaAppLocalizations"),              # cs is new
+            ("POST", "betaBuildLocalizations"),
+            ("POST", "betaAppReviewSubmissions"),
+            ("POST", "betaGroups/G1/relationships/builds"),
+        ])
+        bodies = {p: b for m, p, b in api.calls if m != "GET"}
+        detail = bodies["betaAppReviewDetails/A1"]["data"]["attributes"]
+        self.assertEqual(detail["contactPhone"], "+420111222333")
+        self.assertEqual(detail["contactEmail"], "business@olin.now")
+        self.assertEqual((detail["demoAccountName"], detail["demoAccountPassword"], detail["demoAccountRequired"]),
+                         ("demo@example.com", FAKE_PASSWORD, True))
+        self.assertEqual(bodies["betaAppLocalizations"]["data"]["attributes"]["privacyPolicyUrl"],
+                         "https://lioilsources.github.io/Demo/privacy.html")
+        self.assertEqual(bodies["betaAppReviewSubmissions"]["data"]["relationships"]["build"]["data"]["id"], "B1")
+        shown = term.text()
+        self.assertIn("Souhrn: Demo, build 0.1.0 (5) → skupina Pilot", shown)
+        self.assertIn("telefon …33", shown)
+        for secret in (FAKE_PHONE, "111 222", "111222", FAKE_PASSWORD, "demo@example.com"):
+            self.assertNotIn(secret, shown)
+        # the summary and the question come before the first write
+        self.assertLess(shown.index("Odeslat do Beta App Review?"), shown.index("ok    kontakt"))
+
+    def test_review_without_ano_writes_nothing(self):
+        for answer in ("ne", "", "yes"):
+            api, term = FakeAsc(), Prompts("demo@example.com", answer, secrets=[FAKE_PASSWORD])
+            self.assertEqual(self.review(api, term), 1)
+            self.assertEqual(api.writes(), [])
+            self.assertIn("nic nezapsalo", term.text())
+
+    def test_review_asks_for_missing_contact_phone_without_echo(self):
+        api = FakeAsc()
+        term = Prompts("Jan", "Novák", "ano", secrets=["123", FAKE_PHONE])   # first phone is malformed
+        texts = beta_texts(sign_in_required=False, review_notes="")
+        self.assertEqual(self.review(api, term, texts, {"first": None, "last": None, "phone": None}), 0)
+        detail = [b for m, p, b in api.calls if p == "betaAppReviewDetails/A1"][0]["data"]["attributes"]
+        self.assertEqual((detail["contactFirstName"], detail["contactLastName"]), ("Jan", "Novák"))
+        self.assertEqual(detail["contactPhone"], "+420111222333")
+        self.assertIs(detail["demoAccountRequired"], False)
+        self.assertNotIn("demoAccountPassword", detail)
+        self.assertNotIn("notes", detail)
+        self.assertNotIn(FAKE_PHONE, term.text())
+        self.assertIn("demo účet      není potřeba", term.text())
+        bad = Prompts("Jan", "Novák", secrets=["1", "2", "3"])
+        self.assertEqual(self.review(FakeAsc(), bad, texts, {"first": None, "last": None, "phone": None}), 1)
+
+    def test_review_stops_before_any_question_when_asc_is_not_ready(self):
+        for api, expect in [(FakeAsc(group=None), "'Pilot' neexistuje"),
+                            (FakeAsc(internal=True), "je interní"),
+                            (FakeAsc(processing="PROCESSING"), "je PROCESSING"),
+                            (FakeAsc(external="MISSING_EXPORT_COMPLIANCE"), "nejde odeslat"),
+                            (FakeAsc(external="BETA_REJECTED"), "nejde odeslat")]:
+            term = Prompts()   # any question would fail on an empty script
+            self.assertEqual(self.review(api, term), 1)
+            self.assertEqual(api.writes(), [])
+            self.assertIn(expect, term.text())
+            self.assertNotIn(FAKE_PHONE, term.text())   # the stored phone is reported by field name only
+
+    def test_review_does_not_submit_a_build_twice(self):
+        api, term = FakeAsc(external="WAITING_FOR_BETA_REVIEW", in_group=True), Prompts()
+        self.assertEqual(self.review(api, term), 0)
+        self.assertEqual(api.writes(), [])
+        api, term = FakeAsc(external="BETA_APPROVED"), Prompts("ano")
+        self.assertEqual(self.review(api, term), 0)
+        self.assertEqual(api.writes(), [("POST", "betaGroups/G1/relationships/builds")])
+
+    def test_review_reports_a_failed_step_by_code_only(self):
+        api = FakeAsc(fail_on=("POST", "betaAppReviewSubmissions"))
+        term = Prompts("demo@example.com", "ano", secrets=[FAKE_PASSWORD])
+        with self.assertRaises(testflight.ApiError):
+            self.review(api, term)
+        self.assertNotIn(("POST", "betaGroups/G1/relationships/builds"), api.writes())
+
+    def test_api_client_hides_rejected_values_and_accepts_empty_bodies(self):
+        import urllib.error
+        err = urllib.error.HTTPError("https://x", 409, "Conflict", {}, io.BytesIO(json.dumps({"errors": [{
+            "code": "ENTITY_ERROR.ATTRIBUTE.INVALID", "detail": f"'{FAKE_PHONE}' is not a phone number",
+            "source": {"pointer": "/data/attributes/contactPhone"}}]}).encode()))
+        self.addCleanup(err.close)
+        api = testflight.Api({"Authorization": "Bearer x"})
+        with mock.patch("urllib.request.urlopen", side_effect=err):
+            with self.assertRaises(testflight.ApiError) as ctx:
+                api.call("PATCH", "betaAppReviewDetails/A1", body={"data": {}})
+        self.assertIn("HTTP 409 ENTITY_ERROR.ATTRIBUTE.INVALID /data/attributes/contactPhone", str(ctx.exception))
+        self.assertNotIn(FAKE_PHONE, str(ctx.exception))
+        with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"")) as opened:
+            self.assertEqual(api.call("POST", "betaGroups/G1/relationships/builds", body={"data": []}), {})
+        self.assertEqual(opened.call_args[0][0].full_url,
+                         "https://api.appstoreconnect.apple.com/v1/betaGroups/G1/relationships/builds")
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("down")):
+            with self.assertRaises(testflight.ApiError):
+                api.call("GET", "apps")
+
+    def cli(self, *argv, api=None, tty=False):
         buf = io.StringIO()
-        with redirect_stdout(buf):
-            rc = distctl.main(["beta", "group", "megajob"])
+        stdin = mock.Mock()
+        stdin.isatty.return_value = tty
+        with mock.patch.object(testflight, "connect", return_value=(api, None if api else "bez klíče")), \
+                mock.patch.object(sys, "stdin", stdin), redirect_stdout(buf), \
+                mock.patch.object(sys, "stderr", io.StringIO()):
+            rc = distctl.main(list(argv))
+        return rc, buf.getvalue()
+
+    def test_cli_dry_run_reads_only_and_says_what_is_missing(self):
+        rc, out = self.cli("beta", "group", "megajob")
         self.assertEqual(rc, 0)
-        self.assertIn("dry run", buf.getvalue())
-        with redirect_stdout(io.StringIO()):
-            self.assertEqual(distctl.main(["beta", "review", "megajob", "--apply"]), 2)
+        self.assertIn("dry run", out)
+        api = FakeAsc()
+        rc, out = self.cli("beta", "review", "megajob", api=api)
+        self.assertEqual(rc, 1)
+        self.assertIn("checkout appky nenalezen", out)
+        self.assertIn("přihlášení demo účtu", out)
+        self.assertIn("chyb: 1", out)
+        repo = Path(self.tmp.name) / "MegaJob"
+        (repo / "store").mkdir(parents=True)
+        (repo / "store/beta.json").write_text(json.dumps(beta_texts()))
+        self.notes.write_text(f"- {testflight.CONTACT_LABEL}: Jan Novák, {FAKE_PHONE}\n")
+        rc, out = self.cli("beta", "review", "megajob", api=api)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("jméno a telefon z privátních poznámek", out)
+        self.assertIn("0.1.0 (5) VALID, READY_FOR_BETA_SUBMISSION", out)
+        self.assertIn("vyplněno: contactPhone", out)
+        self.assertIn("připraveno k odeslání", out)
+        self.assertNotIn(FAKE_PHONE, out)
+        self.assertEqual(api.writes(), [])
+        rc, out = self.cli("beta", "review", "megajob")          # machine without ASC keys
+        self.assertEqual(rc, 0)
+        self.assertIn("stav v App Store Connect neověřen", out)
+
+    def test_cli_apply_needs_a_terminal_texts_and_keys(self):
+        api = FakeAsc()
+        self.assertEqual(self.cli("beta", "review", "megajob", "--apply", api=api)[0], 2)   # no terminal
+        rc, out = self.cli("beta", "review", "megajob", "--apply", api=api, tty=True)       # no texts file
+        self.assertEqual(rc, 1)
+        self.assertIn("neodesláno", out)
+        self.assertEqual(api.calls, [])
 
 
 class ReusableWorkflowTest(unittest.TestCase):

@@ -21,7 +21,7 @@ bin/distctl store pull|push <appka> [--apply]  # texty ze store/listing/<jazyk>.
 bin/distctl iap plan|sync <appka> [--apply]    # store/products.json → produkty a ceny z úrovní
 bin/distctl forms <appka> [--path P]      # odpovědi podle profilu a store/forms.json data_collected
 bin/distctl checklist <appka>             # ruční kroky v obchodech s hodnotami z registru
-bin/distctl beta group|review <appka> [--name Pilot] [--apply]  # TestFlight externí skupina, plán Beta App Review
+bin/distctl beta group|review <appka> [--path P] [--apply]  # TestFlight externí skupina, odeslání do Beta App Review
 ```
 
 Bez `--apply` vše jen vypíše plán (požadavky na API, příkazy). Podpříkazy nad rámec
@@ -57,8 +57,29 @@ registru a doctoru jsou v `dctl/`.
   `scripts/gen-reusable.py` ze zlatých kopií ve `workflows/`; CI hlídá, že sedí. Appka je volá
   přes `@v1`: tag `v1` založí Olin, až to ověří na jedné appce.
 - `beta group`: externí skupina TestFlightu pro lidi mimo náš tým (piloti), bez veřejného odkazu a bez
-  testerů. `beta review` vypíše, co chce Beta App Review (demo účet, kontakt `business@olin.now`, privacy
-  stránka), a plán požadavků; odeslání do review `--apply` zatím neumí. Není to vydání do obchodu.
+  testerů. Není to vydání do obchodu.
+- `beta review`: pošle poslední build do Beta App Review a přiřadí ho ke skupině. Bez `--apply` jen čte
+  a vypíše, co chybí (exit 1). S `--apply` běží v terminálu vlastníka: zeptá se na přihlášení demo účtu
+  (heslo bez echa), ukáže souhrn bez tajemství a zapisuje až po odpovědi `ano`. Kontakt pro recenzi
+  (jméno, telefon) čte z privátních poznámek vlastníka (řádek „Kontakt pro App Review a Beta App
+  Review“, jinak `DISTCTL_CONTACT_FILE`); když tam není, zeptá se, na telefon bez echa. E-mail je vždy
+  `business@olin.now`. Telefon ani přihlášení se neukládají, nevypisují a do repa nepatří.
+  Texty bere z `store/beta.json` v repu appky (v `dir` appky, jinak v kořeni):
+
+  ```json
+  {
+    "group": "Pilot",
+    "sign_in_required": true,
+    "review_notes": "How the reviewer signs in and what the demo account contains. No credentials.",
+    "description": {"en": "What the app does, for testers.", "cs": "Co appka dělá."},
+    "what_to_test": {"en": "What to try in this build.", "cs": "Co v tomhle buildu vyzkoušet."}
+  }
+  ```
+
+  `description` (Beta App Description) a `what_to_test` (What to Test) jsou jazyk → text, `en` povinně,
+  nejvýš 4000 znaků. `review_notes` (Review Notes) je jeden text, povinný při `sign_in_required`.
+  `group` a `sign_in_required` jsou volitelné (výchozí `Pilot`, `false`). Jiné pole ani telefonní číslo
+  soubor mít nesmí.
 - `bootstrap-machine`: stáhne z Bitwardenu všechny přílohy `AuthKey_*.p8` do `Apple/_Keys/`
   (chmod 600, existující nepřepisuje bez `--force`). Položku hledá podle názvů příloh, takže její
   jméno v repu není. Spouští Olin, jednou na stroj:
