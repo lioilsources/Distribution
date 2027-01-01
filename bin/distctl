@@ -15,7 +15,7 @@ Subcommands (dry run by default; --apply does the real thing):
   iap plan|sync <slug> [--apply]          products from store/products.json, prices from tiers
   forms <slug>                            store declarations from the profile
   checklist <slug>                        what stays manual
-  beta group|review <slug> [--name Pilot] TestFlight external group, Beta App Review plan
+  beta group|review <slug> [--apply]      TestFlight external group; send a build to Beta App Review
   bootstrap-machine [--apply] [--force]   ASC .p8 keys from Bitwarden into Apple/_Keys
 Subcommand modules beyond registry/doctor/iap plan/secrets/checklist live in dctl/.
 """
